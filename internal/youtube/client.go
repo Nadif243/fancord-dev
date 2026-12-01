@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -34,9 +35,10 @@ var channelIDPattern = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
 var isoDuration = regexp.MustCompile(`^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$`)
 
 type Client struct {
-	apiKey  string
-	baseURL string // a field so tests can point it at a fake server
-	http    *http.Client
+	apiKey    string
+	baseURL   string // a field so tests can point it at a fake server
+	http      *http.Client
+	membersOf string // the one channel whose members-only streams are read too (see WithMembers); empty: none
 }
 
 func NewClient(apiKey string) *Client {
@@ -47,13 +49,19 @@ func NewClient(apiKey string) *Client {
 	}
 }
 
+// WithMembers makes every scan of this channel, and of no other, read its members-only live streams as well. They are on a hidden list of their own (UUMV plus the rest of the channel ID) that the same API key can read, so no member account is involved. It returns the client, so it chains after NewClient.
+func (c *Client) WithMembers(channelID string) *Client {
+	c.membersOf = channelID
+	return c
+}
+
 // RecentStreams looks at the channel's newest uploads, `pages` pages of 50 (1 to MaxPages), and returns the live streams and premieres among them in the order YouTube lists them (newest first). Each one's Kind says which.
 //
 // Uploads include Shorts and clips, so 50 uploads is not 50 streams, and a stream older than the window is simply not seen.
 //
 // Telling streams from premieres: YouTube describes both the same way, but every channel also has a hidden playlist that is exactly its Live tab (premieres are not on it). See kindOf for how the two are told apart.
 //
-// Cost per page: 1 unit for the uploads list, 1 for the details, and 1 for the Live tab list.
+// Cost per page: 1 unit for the uploads list, 1 for the details, and 1 for the Live tab list. On the channel given to WithMembers, a scan costs up to 2 more: the members-only list, and the details of what is on it.
 func (c *Client) RecentStreams(ctx context.Context, channelID string, pages int) (broadcast.Scan, error) {
 	return c.scan(ctx, channelID, pages, false)
 }
@@ -116,6 +124,21 @@ func (c *Client) scan(ctx context.Context, channelID string, pages int, uploads 
 		pageToken = next
 	}
 
+	// The members-only streams are not on the lists above, so they come from their own list. The ordinary streams found so far are still good if this read fails, so the scan goes on and says so (Incomplete: nothing may be concluded from a stream being absent).
+	if channelID == c.membersOf {
+		found, checked, err := c.memberStreams(ctx, rest, liveTab, scan.Streams)
+		switch {
+		case err == nil:
+			scan.Streams = append(scan.Streams, found...) // the order between the two lists does not matter: each stream is handled on its own
+			scan.Checked += checked
+		case ctx.Err() != nil:
+			return broadcast.Scan{}, err // shutting down or too slow: not a members problem
+		default:
+			scan.Incomplete = true
+			scan.Notes = append(scan.Notes, "The members-only list could not be read, so members-only streams are not announced ("+err.Error()+").")
+		}
+	}
+
 	if len(liveTab) == 0 {
 		for _, st := range scan.Streams {
 			if st.State == broadcast.Ended {
@@ -126,6 +149,44 @@ func (c *Client) scan(ctx context.Context, channelID string, pages int, uploads 
 		}
 	}
 	return scan, nil
+}
+
+// memberStreams reads the first page of the channel's members-only live streams (newest first) and their details. A channel with none has no such list: that is an empty result, not an error. A stream that is already among `already` (one opened to everyone afterwards, so on the ordinary lists) is left out here, because it is no longer members-only. Every video on this list is a stream, but none is on the Live tab, so each is added to it for kindOf. The second result is how many videos the list held.
+func (c *Client) memberStreams(ctx context.Context, rest string, liveTab map[string]bool, already []broadcast.Stream) ([]broadcast.Stream, int, error) {
+	ids, _, err := c.playlistPage(ctx, "UUMV"+rest, "")
+	if err != nil {
+		var se *statusError
+		if errors.As(err, &se) && se.status == http.StatusNotFound {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+
+	have := make(map[string]bool, len(already))
+	for _, st := range already {
+		have[st.VideoID] = true
+	}
+	tab := make(map[string]bool, len(liveTab)+len(ids))
+	maps.Copy(tab, liveTab) // a copy: the caller's map must not learn about these streams
+	var fresh []string
+	for _, id := range ids {
+		if !have[id] {
+			fresh = append(fresh, id)
+			tab[id] = true
+		}
+	}
+	if len(fresh) == 0 {
+		return nil, len(ids), nil
+	}
+
+	found, err := c.streamsAmong(ctx, fresh, tab, false, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range found {
+		found[i].Members = true
+	}
+	return found, len(ids), nil
 }
 
 // videoIDs collects the video IDs on up to `pages` pages of a playlist. A playlist that does not exist (for example a channel that never streamed) is an empty result, not an error.

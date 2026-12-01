@@ -112,7 +112,7 @@ func run(log *slog.Logger) error {
 	var source discord.StreamSource
 	var yt *youtube.Client
 	if cfg.YouTube.APIKey != "" {
-		yt = youtube.NewClient(cfg.YouTube.APIKey)
+		yt = youtube.NewClient(cfg.YouTube.APIKey).WithMembers(cfg.YouTube.ChannelID) // her members-only streams are read too, on her channel only
 		source = yt
 	}
 

@@ -158,8 +158,8 @@ func (p *Poller) check(parent context.Context) {
 // tidy cancels the announcement of a waiting room that is no longer there: deleted or cancelled on YouTube, or abandoned (its start time long past and it never went live).
 func (p *Poller) tidy(scan broadcast.Scan, now time.Time) {
 	c, ok := p.announcer.(Canceller)
-	if !ok || scan.Checked == 0 {
-		return // an empty look says nothing about what exists
+	if !ok || scan.Checked == 0 || scan.Incomplete {
+		return // an empty or partial look says nothing about what exists
 	}
 	here := map[string]bool{}
 	for _, st := range scan.Streams {

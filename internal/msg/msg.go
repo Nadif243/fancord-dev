@@ -50,13 +50,22 @@ const (
 // StreamUpcomingHead starts every announcement of her own waiting rooms. The bot recognises its own waiting rooms by it (a collab on another channel starts differently): broadcast.Announcer.Waiting() finds the stored messages by this text. Changing it makes the bot forget the waiting rooms it already posted, so after a change, old ones are no longer found.
 const StreamUpcomingHead = "⏰ **Jadwal stream**"
 
-// StreamUpcoming announces a scheduled stream. The start time is shown twice: as a full date and as "in 2 hours", both rendered by Discord for each viewer.
-func StreamUpcoming(title, url string, start time.Time) string {
-	title = escape(title)
-	if start.IsZero() {
-		return fmt.Sprintf("%s: %s\n%s", StreamUpcomingHead, title, url)
+// membersTag marks a members-only stream. It follows the first words of its messages (after StreamUpcomingHead, so the bot still recognises its own waiting rooms) and is empty for an ordinary stream.
+func membersTag(members bool) string {
+	if members {
+		return " · 🔒 khusus member"
 	}
-	return fmt.Sprintf("%s: %s\nMulai %s (%s)\n%s", StreamUpcomingHead, title, stampFull(start), stamp(start), url)
+	return ""
+}
+
+// StreamUpcoming announces a scheduled stream. The start time is shown twice: as a full date and as "in 2 hours", both rendered by Discord for each viewer. members marks a members-only stream.
+func StreamUpcoming(title, url string, start time.Time, members bool) string {
+	title = escape(title)
+	head := StreamUpcomingHead + membersTag(members)
+	if start.IsZero() {
+		return fmt.Sprintf("%s: %s\n%s", head, title, url)
+	}
+	return fmt.Sprintf("%s: %s\nMulai %s (%s)\n%s", head, title, stampFull(start), stamp(start), url)
 }
 
 // WaitingCancelledHead starts the announcement of a waiting room that is gone.
@@ -72,12 +81,15 @@ func WaitingCancelled(old string) string {
 	return WaitingCancelledHead + "\n~~" + strings.ReplaceAll(first, "~~", "") + "~~"
 }
 
-func StreamLive(title, url string) string {
+func StreamLive(title, url string, members bool) string {
+	if members {
+		return fmt.Sprintf("🔴 **Sedang live!**%s: %s\n%s", membersTag(true), escape(title), url)
+	}
 	return fmt.Sprintf("🔴 **Sedang live!** %s\n%s", escape(title), url)
 }
 
-func StreamEnded(title, url string) string {
-	return fmt.Sprintf("⚫ **Stream selesai**: %s\n%s", escape(title), url)
+func StreamEnded(title, url string, members bool) string {
+	return fmt.Sprintf("⚫ **Stream selesai**%s: %s\n%s", membersTag(members), escape(title), url)
 }
 
 // The messages for the community's own channel. They follow the same life as her streams (waiting room, live, ended) and start with the same words, so the bot still recognises a waiting room by StreamUpcomingHead. The name of the channel comes right after, because several channels can share one text channel.
@@ -215,16 +227,20 @@ func PingCollabLive(roleID, title, channel, url string, premiere bool) string {
 }
 
 // PingUpcoming is the separate message that mentions the "new waiting room" role. The link is in <angle brackets> so Discord does not show a second preview; the announcement itself already has one.
-func PingUpcoming(roleID, title, url string, start time.Time) string {
+func PingUpcoming(roleID, title, url string, start time.Time, members bool) string {
 	title = escape(title)
+	head := fmt.Sprintf("⏰ <@&%s> **Jadwal stream baru**%s", roleID, membersTag(members))
 	if start.IsZero() {
-		return fmt.Sprintf("⏰ <@&%s> **Jadwal stream baru**: %s\n<%s>", roleID, title, url)
+		return fmt.Sprintf("%s: %s\n<%s>", head, title, url)
 	}
-	return fmt.Sprintf("⏰ <@&%s> **Jadwal stream baru**: %s\nMulai %s (%s)\n<%s>", roleID, title, stampFull(start), stamp(start), url)
+	return fmt.Sprintf("%s: %s\nMulai %s (%s)\n<%s>", head, title, stampFull(start), stamp(start), url)
 }
 
 // PingLive is the separate message that mentions the "live now" role.
-func PingLive(roleID, title, url string) string {
+func PingLive(roleID, title, url string, members bool) string {
+	if members {
+		return fmt.Sprintf("🔴 <@&%s> **Sedang live!**%s: %s\n<%s>", roleID, membersTag(true), escape(title), url)
+	}
 	return fmt.Sprintf("🔴 <@&%s> **Sedang live!** %s\n<%s>", roleID, escape(title), url)
 }
 
@@ -254,8 +270,11 @@ func DevCheckNote(note string) string {
 }
 
 // DevCheckLine is one stream in the /devcheck answer. icon says its state.
-func DevCheckLine(icon, title string, start time.Time) string {
+func DevCheckLine(icon, title string, start time.Time, members bool) string {
 	title = escape(shorten(title, 60)) // cut first, so an escape is never cut in half
+	if members {
+		title = "🔒 " + title
+	}
 	if start.IsZero() {
 		return fmt.Sprintf("%s %s", icon, title)
 	}
@@ -277,6 +296,7 @@ type RecapStream struct {
 	With     []string      // who was in it, already shortened (a full team is one name)
 	Duos     []string      // a duo the title itself names (YuuGuRe): written alone, without "bareng"
 	Channel  string        // set for a collab on another channel: whose channel it was
+	Members  bool          // a members-only stream: only members could watch it
 }
 
 // RecapDay is one calendar day (WIB) of the week.
@@ -428,6 +448,9 @@ func collabList(collabs []RecapCollab) string {
 
 func recapLine(st RecapStream) string {
 	line := fmt.Sprintf("• %s %s · %s", dayNames[st.Start.Weekday()][:3], shortDate(st.Start), recapTitle(st))
+	if st.Members {
+		line += membersTag(true)
+	}
 	if st.Duration > 0 {
 		line += " · " + duration(st.Duration)
 	}

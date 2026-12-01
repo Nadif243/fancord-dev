@@ -42,6 +42,9 @@ type Entry struct {
 
 	// Kind is "" for a live stream, or "premiere", "video" or "short". Only streams count for the recap, the nickname questions and /collab; the rest is kept so the history says everything the bot announced.
 	Kind string `json:"kind,omitempty"`
+
+	// Members is true for a members-only stream. Entries from before this was kept have none, and are read as public.
+	Members bool `json:"members,omitempty"`
 }
 
 // IsStream says the entry is a live stream.
@@ -106,7 +109,7 @@ func (f *File) Record(s broadcast.Stream) error {
 
 	e := Entry{
 		VideoID: s.VideoID, Title: s.Title, State: stateName(s.State),
-		Start: s.StartAt.UTC(), End: s.EndAt.UTC(), Kind: kindName(s.Kind),
+		Start: s.StartAt.UTC(), End: s.EndAt.UTC(), Kind: kindName(s.Kind), Members: s.Members,
 	}
 	if old, ok := f.data.Streams[s.VideoID]; ok {
 		if stateRank(e.State) < stateRank(old.State) {
@@ -126,7 +129,7 @@ func (f *File) Record(s broadcast.Stream) error {
 
 // same says two entries hold the same facts. Times are compared with Equal, not ==, which would also compare the time zone and clock readings inside them.
 func (e Entry) same(o Entry) bool {
-	return e.VideoID == o.VideoID && e.Title == o.Title && e.State == o.State && e.Kind == o.Kind &&
+	return e.VideoID == o.VideoID && e.Title == o.Title && e.State == o.State && e.Kind == o.Kind && e.Members == o.Members &&
 		e.Start.Equal(o.Start) && e.End.Equal(o.End)
 }
 

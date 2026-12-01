@@ -36,6 +36,9 @@ type Stream struct {
 	// Channel is the name of the channel it happens on when that is not hers:
 	// a collab on a partner's channel. Empty means her own channel.
 	Channel string
+
+	// Members says only the channel's members can watch it (a members-only stream). It is announced and recorded as such, and the recap marks it.
+	Members bool
 }
 
 // IsUpload says the stream is an ordinary upload (a video or a Short): it has no waiting room or live state, only a moment it was published.
@@ -52,4 +55,7 @@ type Scan struct {
 	Checked int      // how many videos were looked at
 	Streams []Stream // the streams and premieres among them (and uploads, when asked for), newest first
 	Notes   []string // anything that makes the result less certain, for humans
+
+	// Incomplete says part of the channel could not be read (the members-only list, say), so a stream that is missing from Streams proves nothing: it may simply be in the part that failed.
+	Incomplete bool
 }

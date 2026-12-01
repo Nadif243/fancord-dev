@@ -145,5 +145,6 @@ func recapStream(e history.Entry) msg.RecapStream {
 		URL:      broadcast.WatchURL(e.VideoID),
 		Start:    e.StartedAt(),
 		Duration: e.Duration(),
+		Members:  e.Members,
 	}
 }

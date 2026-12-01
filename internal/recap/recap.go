@@ -134,6 +134,7 @@ func streamOf(e history.Entry, partners Matcher) (msg.RecapStream, []string) {
 		URL:      broadcast.WatchURL(e.VideoID),
 		Start:    e.StartedAt().In(WIB),
 		Duration: e.Duration(),
+		Members:  e.Members,
 	}
 	var who []string
 	if partners != nil {

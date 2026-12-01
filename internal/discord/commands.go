@@ -1006,7 +1006,7 @@ func devCheckText(scan broadcast.Scan) string {
 			b.WriteString("\n" + msg.DevCheckMore(len(streams)-n))
 			break
 		}
-		b.WriteString("\n" + msg.DevCheckLine(icon(st), st.Title, st.StartAt))
+		b.WriteString("\n" + msg.DevCheckLine(icon(st), st.Title, st.StartAt, st.Members))
 	}
 	return withNotes(b.String(), scan.Notes)
 }

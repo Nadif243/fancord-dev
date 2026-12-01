@@ -294,11 +294,11 @@ func (a *Announcer) textFor(s Stream) string {
 	default:
 		switch s.State {
 		case Live:
-			return msg.StreamLive(s.Title, s.URL())
+			return msg.StreamLive(s.Title, s.URL(), s.Members)
 		case Ended:
-			return msg.StreamEnded(s.Title, s.URL())
+			return msg.StreamEnded(s.Title, s.URL(), s.Members)
 		default:
-			return msg.StreamUpcoming(s.Title, s.URL(), s.StartAt)
+			return msg.StreamUpcoming(s.Title, s.URL(), s.StartAt, s.Members)
 		}
 	}
 }
@@ -316,9 +316,9 @@ func (a *Announcer) pingText(s Stream, role string) string {
 	case s.Channel != "":
 		return msg.PingCollabUpcoming(role, s.Title, s.Channel, s.URL(), s.StartAt, premiere)
 	case live:
-		return msg.PingLive(role, s.Title, s.URL())
+		return msg.PingLive(role, s.Title, s.URL(), s.Members)
 	default:
-		return msg.PingUpcoming(role, s.Title, s.URL(), s.StartAt)
+		return msg.PingUpcoming(role, s.Title, s.URL(), s.StartAt, s.Members)
 	}
 }
 

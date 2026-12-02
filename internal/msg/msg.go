@@ -1003,22 +1003,26 @@ func RodokBoardTitle(doers bool) string {
 	return "🎯 Papan Rodok · Korban"
 }
 
-// RodokBoardLine is one place on the board. The ID is shown as a mention, which an embed shows as a name without pinging anyone.
-func RodokBoardLine(rank int, id string, total, people int, doers bool) string {
-	medal := fmt.Sprintf("`%d.`", rank)
+// medal is the marker in front of a place on a leaderboard: a medal for the first three, the number after that.
+func medal(rank int) string {
 	switch rank {
 	case 1:
-		medal = "🥇"
+		return "🥇"
 	case 2:
-		medal = "🥈"
+		return "🥈"
 	case 3:
-		medal = "🥉"
+		return "🥉"
 	}
+	return fmt.Sprintf("`%d.`", rank)
+}
+
+// RodokBoardLine is one place on the board. The ID is shown as a mention, which an embed shows as a name without pinging anyone.
+func RodokBoardLine(rank int, id string, total, people int, doers bool) string {
 	what := "dirodok oleh %d orang"
 	if doers {
 		what = "merodok %d orang"
 	}
-	return fmt.Sprintf("%s <@%s> · **%dx** · "+what, medal, id, total, people)
+	return fmt.Sprintf("%s <@%s> · **%dx** · "+what, medal(rank), id, total, people)
 }
 
 // RodokBoardYou tells a person where they stand when they are not on the list.
@@ -1039,6 +1043,74 @@ func RodokCooling(wait time.Duration) string {
 
 func RodokLocked(wait time.Duration) string {
 	return fmt.Sprintf("Jomok bgt njirr. Sabar, boleh rodok %s lagi.", duration(wait))
+}
+
+// ---- /glaze (Indonesian, for fans) ----------------------------------------
+// The same shape as /rodok: who glazes the most (glazer) and who gets glazed the most (glazed).
+// Everything here is a PLACEHOLDER text: change the words here; nothing else needs to move.
+
+const (
+	GlazeDescription       = "Nge-glaze (memuji berlebihan) seseorang"
+	GlazeOptionDescription = "Siapa yang mau diglaze"
+	GlazeGuildOnly         = "Perintah ini hanya bisa dipakai di server."
+
+	GlazeSelf = "Glaze diri sendiri? Percaya diri sih, tapi jangan di sini."
+	GlazeBot  = "Bot tidak butuh dipuji, makasih ya :)"
+
+	// GlazeProtected is the answer when the person picked is on the protected list (GLAZE_PROTECTED_USERS in .env).
+	GlazeProtected = "Yang ini tidak bisa diglaze."
+)
+
+// Glaze is the public answer. who and target are Discord user IDs, shown as mentions (the message is sent so that they ping nobody).
+func Glaze(who, target string, n int) string {
+	return fmt.Sprintf("<@%s> nge-glaze <@%s> **%dx**", who, target, n)
+}
+
+// The leaderboard, /glazeboard.
+const (
+	GlazeBoardDescription       = "Papan peringkat glaze"
+	GlazeBoardOptionDescription = "Mau lihat glazer atau glazed?"
+	GlazeBoardChoiceDoers       = "Glazer (paling sering nge-glaze)"
+	GlazeBoardChoiceTargets     = "Glazed (paling sering diglaze)"
+	GlazeBoardEmpty             = "Belum ada yang nge-glaze. Jadilah yang pertama!"
+	GlazeBoardOff               = "Papan glaze belum tersedia."
+)
+
+// GlazeBoardTitle heads the embed.
+func GlazeBoardTitle(doers bool) string {
+	if doers {
+		return "🍩 Papan Glaze · Glazer"
+	}
+	return "✨ Papan Glaze · Glazed"
+}
+
+// GlazeBoardLine is one place on the board. The ID is shown as a mention, which an embed shows as a name without pinging anyone.
+func GlazeBoardLine(rank int, id string, total, people int, doers bool) string {
+	what := "diglaze oleh %d orang"
+	if doers {
+		what = "nge-glaze %d orang"
+	}
+	return fmt.Sprintf("%s <@%s> · **%dx** · "+what, medal(rank), id, total, people)
+}
+
+// GlazeBoardYou tells a person where they stand when they are not on the list.
+func GlazeBoardYou(rank, total int) string {
+	return fmt.Sprintf("Peringkatmu: **#%d** · %dx", rank, total)
+}
+
+// GlazeBoardFooter is the small print under the list.
+func GlazeBoardFooter(total int) string {
+	return fmt.Sprintf("Total %d glaze sejauh ini", total)
+}
+
+// GlazeCooling and GlazeLocked are the spam messages. wait is how long until the person may try again.
+func GlazeCooling(wait time.Duration) string {
+	secs := int((wait + time.Second - 1) / time.Second) // round up, so never "0 detik"
+	return fmt.Sprintf("Kecepatan! Tunggu %d detik lagi baru glaze lagi.", secs)
+}
+
+func GlazeLocked(wait time.Duration) string {
+	return fmt.Sprintf("Glaze-nya kebanyakan. Sabar, boleh glaze lagi %s lagi.", duration(wait))
 }
 
 // ---- /setup (English: for the fancord head and staff) ---------------------

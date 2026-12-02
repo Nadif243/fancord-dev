@@ -90,6 +90,7 @@ type Deps struct {
 	Outside          CollabReviewer       // nil when collab review is off
 	Which            NicknameAsker        // nil when there are no nickname questions
 	Rodok            Rodoker              // nil when /rodok is not set up
+	Glaze            Rodoker              // nil when /glaze is not set up; /glaze is then not offered at all
 	Roles            RolePanel            // nil when the role panel is off
 	Room             RoomShower           // nil when the game pictures are not loaded; /devroom is then not offered at all
 	Game             GameService          // nil when the game is off; /galih is then not offered at all
@@ -108,6 +109,9 @@ type Deps struct {
 
 	// RodokProtectedRole is the role whose members cannot be rodok-ed. Empty: nobody is protected.
 	RodokProtectedRole string
+
+	// GlazeProtectedUsers are the people who cannot be glazed (Discord user IDs). Empty: nobody is protected.
+	GlazeProtectedUsers []string
 }
 
 // current is what a setting function says right now ("" when there is none).
@@ -136,7 +140,7 @@ func (r *Router) linkChannel() string { return current(r.deps.LinkChannel) }
 
 func (r *Router) reviewRole() string { return current(r.deps.ReviewRole) }
 
-// Rodoker counts and limits /rodok. *rodok.Service satisfies it.
+// Rodoker counts and limits one "A does something to B" command: /rodok, and /glaze with its own counts. *rodok.Service satisfies it.
 type Rodoker interface {
 	Do(actor, target string) (rodok.Result, error)
 }
@@ -277,33 +281,12 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 		r.addRolePanel()
 	}
 
-	// /rodok is for everyone and works in any channel.
-	r.add(&discordgo.ApplicationCommand{
-		Name:        "rodok",
-		Description: msg.RodokDescription,
-		Options: []*discordgo.ApplicationCommandOption{{
-			Type:        discordgo.ApplicationCommandOptionUser,
-			Name:        "user",
-			Description: msg.RodokOptionDescription,
-			Required:    true,
-		}},
-	}, r.handleRodok)
-
-	// /rodokboard shows who rodoks the most, and who gets rodok-ed the most.
-	r.add(&discordgo.ApplicationCommand{
-		Name:        "rodokboard",
-		Description: msg.RodokBoardDescription,
-		Options: []*discordgo.ApplicationCommandOption{{
-			Type:        discordgo.ApplicationCommandOptionString,
-			Name:        "peringkat",
-			Description: msg.RodokBoardOptionDescription,
-			Required:    true,
-			Choices: []*discordgo.ApplicationCommandOptionChoice{
-				{Name: msg.RodokBoardChoiceDoers, Value: boardDoers},
-				{Name: msg.RodokBoardChoiceTargets, Value: boardTargets},
-			},
-		}},
-	}, r.handleRodokBoard)
+	// /rodok and /glaze are for everyone and work in any channel. Each comes with a leaderboard command.
+	// /rodok is always offered; /glaze only when its counts are set up.
+	r.addPair(r.rodokSpec())
+	if deps.Glaze != nil {
+		r.addPair(r.glazeSpec())
+	}
 
 	return r
 }
@@ -510,113 +493,6 @@ func (r *Router) handleCollabLink(s *discordgo.Session, i *discordgo.Interaction
 	}
 	text := optValue(i.ApplicationCommandData().Options, "link")
 	return replyPrivate(s, i, linkText(r.submit(false, userKey(i), userName(i), text)))
-}
-
-// handleRodok answers "A merodok B Nx". Answers are public but ping nobody (see reply). The playful refusals for self and bot are public too, like the normal answer; only the spam messages (cooldown, lockout) are private, so a spammer does not fill the channel.
-func (r *Router) handleRodok(s *discordgo.Session, i *discordgo.InteractionCreate) error {
-	if r.deps.Rodok == nil {
-		return replyPrivate(s, i, msg.CollabLinkOff)
-	}
-	data := i.ApplicationCommandData()
-	target, isBot := pickUser(data, "user")
-	protected := r.deps.RodokProtectedRole != "" &&
-		slices.Contains(pickRoles(data, "user"), r.deps.RodokProtectedRole)
-	text, public, err := rodokAnswer(r.deps.Rodok, userKey(i), target, isBot, protected)
-	if err != nil {
-		// The count is right for this run but could not be saved.
-		r.log.Error("could not save the rodok counts", "err", err)
-	}
-	if public {
-		return reply(s, i, text)
-	}
-	return replyPrivate(s, i, text)
-}
-
-// The two values of /rodokboard's choice.
-const (
-	boardDoers   = "pelaku"
-	boardTargets = "korban"
-)
-
-// boardSize is how many people the leaderboard lists.
-const boardSize = 10
-
-// boardColor is the colour of the embed's stripe (a warm red).
-const boardColor = 0xE8505B
-
-// handleRodokBoard shows the leaderboard as an embed. Like the normal answer it is public, and the mentions in it show names without pinging anyone.
-func (r *Router) handleRodokBoard(s *discordgo.Session, i *discordgo.InteractionCreate) error {
-	board, ok := r.deps.Rodok.(rodok.Board) // false too when Rodok is nil
-	if !ok {
-		return replyPrivate(s, i, msg.RodokBoardOff)
-	}
-	embed := rodokBoardEmbed(board, optValue(i.ApplicationCommandData().Options, "peringkat") == boardDoers, userKey(i))
-	if embed == nil {
-		return reply(s, i, msg.RodokBoardEmpty)
-	}
-	return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{embed}, AllowedMentions: nobody()},
-	})
-}
-
-// rodokBoardEmbed builds the leaderboard; nil when nobody has rodok-ed yet.
-// viewer is whoever asked: when they are not on the list, their own place is shown under it.
-func rodokBoardEmbed(b rodok.Board, doers bool, viewer string) *discordgo.MessageEmbed {
-	role := rodok.Targets
-	if doers {
-		role = rodok.Doers
-	}
-	top := b.Top(role, boardSize)
-	if len(top) == 0 {
-		return nil
-	}
-	var lines []string
-	onList := false
-	for n, e := range top {
-		lines = append(lines, msg.RodokBoardLine(n+1, e.ID, e.Total, e.People, doers))
-		if e.ID == viewer {
-			onList = true
-		}
-	}
-	text := strings.Join(lines, "\n")
-	if viewer != "" && !onList {
-		if rank, e, ok := b.Rank(role, viewer); ok {
-			text += "\n\n" + msg.RodokBoardYou(rank, e.Total)
-		}
-	}
-	return &discordgo.MessageEmbed{
-		Title:       msg.RodokBoardTitle(doers),
-		Description: text,
-		Color:       boardColor,
-		Footer:      &discordgo.MessageEmbedFooter{Text: msg.RodokBoardFooter(b.Total())},
-	}
-}
-
-// rodokAnswer decides what to say. public is false only for the spam messages and the "not in a server" case. An error only means the count could not be saved; the text is still right.
-func rodokAnswer(r Rodoker, actor, target string, targetIsBot, targetProtected bool) (text string, public bool, err error) {
-	if actor == "" || target == "" { // a direct message: there is no server member
-		return msg.RodokGuildOnly, false, nil
-	}
-	// These two are refused before the limiter, so they use up nothing.
-	if target == actor {
-		return msg.RodokSelf, true, nil
-	}
-	if targetIsBot {
-		return msg.RodokBot, true, nil
-	}
-	if targetProtected {
-		return msg.RodokProtected, true, nil
-	}
-
-	res, err := r.Do(actor, target)
-	switch res.Outcome {
-	case rodok.Cooling:
-		return msg.RodokCooling(res.Wait), false, err
-	case rodok.Locked:
-		return msg.RodokLocked(res.Wait), false, err
-	}
-	return msg.Rodok(actor, target, res.Count), true, err
 }
 
 // pickUser returns the ID of the user picked in the named option, and whether that user is a bot. Discord sends the ID as the option's value and the user's details in "resolved".

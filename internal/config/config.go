@@ -26,6 +26,7 @@ const (
 	defaultWhichFile     = "data/which.json"
 	defaultRolesFile     = "data/roles.json"
 	defaultRodokFile     = "data/rodok.json"
+	defaultGlazeFile     = "data/glaze.json"
 	defaultSettingsFile  = "data/settings.json"
 	defaultGameDir       = "data/galih"
 	defaultCommunityFile = "data/community.json"
@@ -139,6 +140,7 @@ type Config struct {
 	RolesFile      string // the role panel: groups, roles, emoji and where the messages are
 	CollabFile     string // who people tagged as being in a stream, by hand
 	RodokFile      string // how many times each person has used /rodok on each other person
+	GlazeFile      string // the same for /glaze
 	SettingsFile   string // what /setup saved; it beats .env for channels and roles
 	GameDir        string // the Galih game's folder: one save file per player, and the daily backups
 	Token          string
@@ -155,6 +157,9 @@ type Config struct {
 
 	// RodokProtectedRole is the role whose members cannot be rodok-ed: /rodok on them is refused. Empty: nobody is protected.
 	RodokProtectedRole string
+
+	// GlazeProtectedUsers are the people who cannot be glazed (Discord user IDs): /glaze on them is refused. Empty: nobody is protected.
+	GlazeProtectedUsers []string
 
 	// Written is what .env says for the things /setup can change, exactly as written (no defaults filled in). The settings package adds its own defaults and the saved /setup values on top.
 	Written settings.Env
@@ -187,6 +192,20 @@ func (l *loader) id(key, fallback string) string {
 		l.problem(key + " must be a Discord ID (17-20 digits), got " + quote(v))
 	}
 	return v
+}
+
+// idList reads an optional comma-separated list of Discord IDs. Every wrong item is reported; a repeated ID counts once.
+func (l *loader) idList(key string) []string {
+	var out []string
+	for _, v := range splitList(l.get(key)) {
+		switch {
+		case !settings.IsID(v):
+			l.problem(key + " must be Discord IDs (17-20 digits) separated by commas, got " + quote(v))
+		case !slices.Contains(out, v):
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // path reads a file name, or def when it is not written.
@@ -261,6 +280,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.Pings.Both = l.id("ROLE_PING", "")
 	c.Pings.Tweets = l.id("ROLE_PING_TWEETS", "")
 	c.RodokProtectedRole = l.id("ROLE_RODOK_PROTECTED", "")
+	c.GlazeProtectedUsers = l.idList("GLAZE_PROTECTED_USERS")
 
 	// The key is never repeated in an error message, whatever is wrong with it.
 	c.YouTube.APIKey = l.get("YOUTUBE_API_KEY")
@@ -310,6 +330,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.CollabFile = l.path("COLLAB_FILE", defaultCollabFile)
 	c.SettingsFile = l.path("SETTINGS_FILE", defaultSettingsFile)
 	c.RodokFile = l.path("RODOK_FILE", defaultRodokFile)
+	c.GlazeFile = l.path("GLAZE_FILE", defaultGlazeFile)
 	c.GameDir = l.path("GAME_DIR", defaultGameDir)
 	c.HistoryFile = l.path("HISTORY_FILE", defaultHistoryFile)
 	c.DataFile = l.path("DATA_FILE", defaultDataFile)

@@ -99,6 +99,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	log.Info("rodok file ready", "path", cfg.RodokFile)
+	glazeCounts, err := rodok.OpenFile(cfg.GlazeFile) // /glaze counts the same way as /rodok, in its own file with its own limits
+	if err != nil {
+		return err
+	}
+	log.Info("glaze file ready", "path", cfg.GlazeFile)
 
 	// The channels and roles the bot uses. What /setup saved beats .env, and everything below asks this each time it posts, so a change applies at once.
 	live, err := settings.Open(cfg.SettingsFile, cfg.Written)
@@ -176,6 +181,8 @@ func run(log *slog.Logger) error {
 		Source:               source,
 		YouTubeChannelID:     cfg.YouTube.ChannelID,
 		Rodok:                rodok.New(rodokCounts),
+		Glaze:                rodok.New(glazeCounts),
+		GlazeProtectedUsers:  cfg.GlazeProtectedUsers, // these people cannot be glazed; empty means nobody is protected
 		Roles:                rolepanel.New(panelFile, panel, panel),
 		Room:                 studio,
 		Game:                 galih,

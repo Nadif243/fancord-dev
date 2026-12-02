@@ -1,5 +1,6 @@
 // Package rodok counts how often one person has "merodok" another, and keeps
-// people from spamming the command.
+// people from spamming the command. /glaze uses the same code with its own file:
+// the package counts "A did it to B" for any such command.
 //
 // The counts are per pair: Ana rodok-ing Budi 3 times and Ana rodok-ing Citra
 // once are two separate numbers, and Budi rodok-ing Ana starts from zero.
@@ -39,19 +40,19 @@ func OpenFile(path string) (*File, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := f.save(); err != nil {
-			return nil, fmt.Errorf("cannot create the rodok file: %w", err)
+			return nil, fmt.Errorf("cannot create the counts file: %w", err)
 		}
 		return f, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read rodok file: %w", err)
+		return nil, fmt.Errorf("read counts file: %w", err)
 	}
 	var d fileData
 	if err := json.Unmarshal(raw, &d); err != nil {
-		return nil, fmt.Errorf("rodok file %s cannot be read (%w); fix it or delete it to start fresh", path, err)
+		return nil, fmt.Errorf("counts file %s cannot be read (%w); fix it or delete it to start fresh", path, err)
 	}
 	if d.Version != formatVersion {
-		return nil, fmt.Errorf("rodok file %s has format version %d, but this bot understands version %d", path, d.Version, formatVersion)
+		return nil, fmt.Errorf("counts file %s has format version %d, but this bot understands version %d", path, d.Version, formatVersion)
 	}
 	if d.Counts != nil {
 		f.data.Counts = d.Counts
@@ -76,7 +77,7 @@ func (f *File) Add(actor, target string) (int, error) {
 func (f *File) save() error {
 	raw, err := json.MarshalIndent(f.data, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode rodok counts: %w", err)
+		return fmt.Errorf("encode counts: %w", err)
 	}
 	return atomicfile.Write(f.path, raw)
 }

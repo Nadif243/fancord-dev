@@ -27,6 +27,7 @@ const (
 	defaultRolesFile     = "data/roles.json"
 	defaultRodokFile     = "data/rodok.json"
 	defaultSettingsFile  = "data/settings.json"
+	defaultGameDir       = "data/galih"
 	defaultCommunityFile = "data/community.json"
 	defaultPartnersFile  = "partners.csv"
 )
@@ -139,6 +140,7 @@ type Config struct {
 	CollabFile     string // who people tagged as being in a stream, by hand
 	RodokFile      string // how many times each person has used /rodok on each other person
 	SettingsFile   string // what /setup saved; it beats .env for channels and roles
+	GameDir        string // the Galih game's folder: one save file per player, and the daily backups
 	Token          string
 	AppID          string
 	GuildID        string // optional: found from Channels.Test when empty
@@ -308,6 +310,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.CollabFile = l.path("COLLAB_FILE", defaultCollabFile)
 	c.SettingsFile = l.path("SETTINGS_FILE", defaultSettingsFile)
 	c.RodokFile = l.path("RODOK_FILE", defaultRodokFile)
+	c.GameDir = l.path("GAME_DIR", defaultGameDir)
 	c.HistoryFile = l.path("HISTORY_FILE", defaultHistoryFile)
 	c.DataFile = l.path("DATA_FILE", defaultDataFile)
 

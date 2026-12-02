@@ -1,0 +1,46 @@
+// The Galih palette. One color per line: a lowercase name, then the color as #rrggbb.
+// Lines that start with // are notes. The limit is 32 colors.
+// Every pixel of every picture in this folder must be one of these colors; run `go run ./cmd/galihcheck` to check.
+
+// night
+ink          #1a1328
+night        #2b2147
+dusk         #4a3d73
+twilight     #7466a3
+
+// browns
+umber_deep   #2b1910
+umber        #3a2418
+wood_dark    #52331f
+wood         #6b4328
+oak_dark     #a06a3c
+oak          #b98350
+oxblood      #6e0c06
+
+// light and metal
+lamplight    #ffd98a
+lantern      #e8a94d
+glow         #f3d836
+paper        #f2e8cf
+cream        #e5d396
+brass        #b88a2e
+tatami       #b4b274
+
+// pinks
+blossom      #f7c6d3
+sakura       #f299bc
+sakura_deep  #bd5683
+
+// oranges
+ember        #fe682b
+copper       #da623d
+rust         #b5390f
+
+// iron
+iron_dark    #332c30
+iron         #51484a
+
+// gem
+gem_dark     #2f0267
+gem_blue     #8fe0ff
+gem_magenta  #e0399a

@@ -1,0 +1,133 @@
+// Package game holds the rules of the Galih game. It knows nothing about Discord: a command hands it a user ID and gets values back,
+// which keeps the rules easy to test and the command handlers thin.
+package game
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"time"
+
+	"github.com/Nadif243/fancord-bot/internal/catalog"
+	"github.com/Nadif243/fancord-bot/internal/player"
+	"github.com/Nadif243/fancord-bot/internal/room"
+)
+
+// Saver is what the game needs from the save files. *saves.Store satisfies it.
+type Saver interface {
+	Get(userID string) (player.Player, bool, error)
+	Update(userID string, fn func(p *player.Player, exists bool) (bool, error)) error
+}
+
+// Painter is what the game needs to draw a room. *room.Studio satisfies it.
+type Painter interface {
+	RenderRoom(l room.Layout, background string) ([]byte, error)
+}
+
+// ErrUnknownVariant means the chosen Galih is not one a new player may choose.
+var ErrUnknownVariant = errors.New("not a Galih that can be chosen")
+
+// Service is the game.
+type Service struct {
+	cat   *catalog.Catalog
+	saves Saver
+	paint Painter
+	log   *slog.Logger
+	now   func() time.Time
+	pick  func(n int) int // a random number in 0..n-1; a test replaces it
+}
+
+// New makes the service. now is the clock (tests pass their own); a nil log is allowed and logs nothing.
+func New(cat *catalog.Catalog, saves Saver, paint Painter, log *slog.Logger, now func() time.Time) *Service {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{cat: cat, saves: saves, paint: paint, log: log, now: now, pick: rand.IntN}
+}
+
+// Choice is one Galih a new player can choose.
+type Choice struct {
+	ID    string
+	Title string
+}
+
+// FirstGalihChoices lists the Galih a new player may pick, in catalog order.
+func (s *Service) FirstGalihChoices() []Choice {
+	var out []Choice
+	for _, it := range s.cat.Live(catalog.Galih) {
+		out = append(out, Choice{ID: it.ID, Title: it.Title()})
+	}
+	return out
+}
+
+// Started is the answer to Start.
+type Started struct {
+	Player    player.Player
+	Created   bool   // false: the player had already started, and nothing was changed
+	FreeItem  string // the free item's ID (only when Created)
+	GalihName string // display name of the player's first Galih
+	ItemName  string // display name of the free item (only when Created)
+	Picture   []byte // the room as a PNG, or nil when it could not be drawn: the start still counts
+}
+
+// Start gives a new player their first Galih, a starter room and one random free item. All three are saved together or not at all.
+// Starting again changes nothing and gives nothing: the player's own record is returned with Created false.
+func (s *Service) Start(userID, variant string) (Started, error) {
+	chosen, ok := s.cat.Get(variant)
+	if !ok || chosen.Kind != catalog.Galih || chosen.Status != catalog.Live {
+		// Only a player who has not started needs a valid choice, but a wrong one is wrong for everybody, and it is cheap to say so first.
+		return Started{}, fmt.Errorf("%w: %q", ErrUnknownVariant, variant)
+	}
+	floors, walls, free := s.cat.Starters(catalog.Floor), s.cat.Starters(catalog.Wall), s.cat.Starters(catalog.Furniture)
+	if len(floors) == 0 || len(walls) == 0 || len(free) == 0 {
+		return Started{}, errors.New("the catalog has no starter floor, wall or free item") // the catalog check should make this impossible
+	}
+
+	var res Started
+	err := s.saves.Update(userID, func(p *player.Player, exists bool) (bool, error) {
+		if exists {
+			res.Player = p.Clone()
+			return false, nil // already started: nothing to change
+		}
+		gift := free[s.pick(len(free))]
+		*p = player.New(userID, s.now())
+		p.Galih = []player.Galih{{Variant: chosen.ID}}
+		p.Inventory[gift.ID] = 1
+		p.Rooms = []player.Room{{
+			Floor:  floors[0].ID,
+			Wall:   walls[0].ID,
+			Placed: []player.Placed{{Item: gift.ID, X: 1, Y: 1}}, // the back corner always fits any footprint, and no Galih stands there
+		}}
+		res.Created, res.FreeItem, res.ItemName = true, gift.ID, gift.Title()
+		res.Player = p.Clone()
+		return true, nil
+	})
+	if err != nil {
+		return Started{}, err
+	}
+
+	if first := res.Player.Galih; len(first) > 0 {
+		if it, ok := s.cat.Get(first[0].Variant); ok {
+			res.GalihName = it.Title()
+		} else {
+			res.GalihName = first[0].Variant
+		}
+	}
+	res.Picture = s.picture(res.Player, 0)
+	return res, nil
+}
+
+// Picture draws room number `index` (from 0) of a player. It returns nil when the room cannot be drawn, and says why in the log:
+// a missing picture must never stop the game from answering in text.
+func (s *Service) picture(p player.Player, index int) []byte {
+	l, err := s.Layout(p, index)
+	if err == nil {
+		var png []byte
+		if png, err = s.paint.RenderRoom(l, room.BackgroundSolid); err == nil {
+			return png
+		}
+	}
+	s.log.Error("could not draw a room", "player", p.UserID, "room", index+1, "err", err)
+	return nil
+}

@@ -42,6 +42,7 @@ const (
 	Ping      Key = "ping"      // the role pinged for waiting rooms and live streams
 	TweetPing Key = "tweetping" // the role pinged for each of her relayed tweets
 	Reviewer  Key = "reviewer"  // the role that may press the review buttons
+	Game      Key = "game"      // the one channel where the Galih game works
 )
 
 // Kind says what sort of ID a key holds.
@@ -73,6 +74,7 @@ var All = []Info{
 	{Ping, RoleKind, "Ping role (waiting room and live)", ""},
 	{TweetPing, RoleKind, "Tweet ping role", ""},
 	{Reviewer, RoleKind, "Reviewer role", ""},
+	{Game, ChannelKind, "Game channel (Galih game)", ""},
 }
 
 // byKey is All as a map, built once, so a lookup does not scan the list.

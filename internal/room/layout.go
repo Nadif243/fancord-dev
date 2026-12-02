@@ -1,0 +1,88 @@
+package room
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"strings"
+)
+
+// GalihAt is a Galih standing on one tile (counted from 1).
+type GalihAt struct {
+	ID   string // the variant's ID, such as galih_red
+	X, Y int
+}
+
+// ItemAt is a piece of furniture whose back corner is on tile (X, Y) and that covers W x D tiles.
+type ItemAt struct {
+	ID         string
+	X, Y, W, D int
+}
+
+// Layout is everything that decides how one room looks. Two equal layouts give the same picture, which is what lets the picture be cached.
+type Layout struct {
+	Floor, Wall string // style IDs
+	Galih       []GalihAt
+	Items       []ItemAt
+}
+
+// key is a text that is the same for equal layouts and different for different ones.
+func (l Layout) key(background string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%s|%s", background, l.Floor, l.Wall)
+	for _, g := range l.Galih {
+		fmt.Fprintf(&b, "|g:%s@%d,%d", g.ID, g.X, g.Y)
+	}
+	for _, it := range l.Items {
+		fmt.Fprintf(&b, "|i:%s@%d,%d:%dx%d", it.ID, it.X, it.Y, it.W, it.D)
+	}
+	return b.String()
+}
+
+// RenderRoom draws a player's room as PNG bytes. background is BackgroundSolid or BackgroundTransparent.
+// A piece of furniture that has no picture yet is drawn as a plain box, so a missing picture never stops a room from being shown.
+func (s *Studio) RenderRoom(l Layout, background string) ([]byte, error) {
+	var bg color.Color // nil: transparent
+	switch background {
+	case BackgroundSolid:
+		bg = colNight
+	case BackgroundTransparent:
+	default:
+		return nil, fmt.Errorf("%w: background %q", ErrUnknown, background)
+	}
+	return s.cache.Get(l.key(background), func() ([]byte, error) {
+		floor, ok := s.lib.Floor(l.Floor)
+		if !ok {
+			return nil, fmt.Errorf("%w: floor %q", ErrUnknown, l.Floor)
+		}
+		wall, ok := s.lib.Wall(l.Wall)
+		if !ok {
+			return nil, fmt.Errorf("%w: wall %q", ErrUnknown, l.Wall)
+		}
+		var items []Item
+		for _, it := range l.Items {
+			sprite, ok := s.lib.Furniture(it.ID)
+			if !ok {
+				sprite = placeholder(it.W, it.D)
+			}
+			items = append(items, Item{Sprite: sprite, Footprint: Footprint{X: it.X, Y: it.Y, W: it.W, D: it.D}})
+		}
+		for _, g := range l.Galih {
+			sprite, ok := s.lib.Galih(g.ID)
+			if !ok {
+				return nil, fmt.Errorf("%w: galih %q", ErrUnknown, g.ID)
+			}
+			items = append(items, Item{Sprite: sprite, Footprint: Footprint{X: g.X, Y: g.Y, W: 1, D: 1}})
+		}
+		img, err := Render(Scene{Floor: floor, Wall: wall, Items: items, Palette: s.lib.Palette(), Background: bg})
+		if err != nil {
+			return nil, err
+		}
+		return EncodePNG(Enlarge(img, Scale))
+	})
+}
+
+// placeholder is the box drawn for furniture that has no picture yet.
+func placeholder(w, d int) *image.NRGBA {
+	return Box(w, d, 10+4*(w+d-2), woodBox)
+}

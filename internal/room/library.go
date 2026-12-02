@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/png"
 	"io/fs"
@@ -18,6 +19,9 @@ const (
 	dirGalih  = "galih"
 	dirFloors = "floor_styles"
 	dirWalls  = "wall_styles"
+	dirFurn   = "furniture"
+
+	paletteFile = "palette.txt"
 )
 
 // maxGalihHeight keeps a Galih picture from being taller than the room's canvas can sensibly hold.
@@ -27,9 +31,11 @@ var idPattern = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 
 // Library is every picture the renderer can use, loaded and checked.
 type Library struct {
+	pal    *Palette
 	floors map[string]*image.NRGBA
 	walls  map[string]*image.NRGBA
 	galih  map[string]*image.NRGBA
+	furn   map[string]*image.NRGBA
 }
 
 // Load reads every picture from fsys and checks it. It stops with ALL the problems it found, not only the first,
@@ -40,11 +46,16 @@ func Load(fsys fs.FS) (*Library, error) {
 	lib := &Library{}
 	var errs []error
 
-	lib.floors, errs = loadDir(fsys, dirFloors, "floor_", checkFloor)
+	lib.pal, errs = loadPalette(fsys)
 	problems = append(problems, errs...)
-	lib.walls, errs = loadDir(fsys, dirWalls, "wall_", checkWall)
+
+	lib.floors, errs = loadDir(fsys, dirFloors, "floor_", false, checkFloor)
 	problems = append(problems, errs...)
-	lib.galih, errs = loadDir(fsys, dirGalih, "galih_", checkGalih)
+	lib.walls, errs = loadDir(fsys, dirWalls, "wall_", false, checkWall)
+	problems = append(problems, errs...)
+	lib.galih, errs = loadDir(fsys, dirGalih, "galih_", false, checkGalih)
+	problems = append(problems, errs...)
+	lib.furn, errs = loadDir(fsys, dirFurn, "furniture_", true, checkFurniture) // furniture may not be drawn yet
 	problems = append(problems, errs...)
 
 	if err := errors.Join(problems...); err != nil {
@@ -53,8 +64,28 @@ func Load(fsys fs.FS) (*Library, error) {
 	return lib, nil
 }
 
-// loadDir loads every .png of one folder. check is the rule that folder's pictures must follow.
-func loadDir(fsys fs.FS, dir, prefix string, check func(*image.NRGBA) error) (map[string]*image.NRGBA, []error) {
+// loadPalette reads palette.txt and checks that it holds the colors the renderer itself paints (outline, background, floor edge).
+func loadPalette(fsys fs.FS) (*Palette, []error) {
+	f, err := fsys.Open(paletteFile)
+	if err != nil {
+		return nil, []error{fmt.Errorf("%s: %w", paletteFile, err)}
+	}
+	defer f.Close()
+	pal, err := ParsePalette(f)
+	if err != nil {
+		return nil, []error{fmt.Errorf("%s: %w", paletteFile, err)}
+	}
+	var problems []error
+	for name, c := range map[string]color.NRGBA{"outline": colInk, "room background": colNight, "floor edge (left)": colSlabLeft, "floor edge (right)": colSlabRight} {
+		if !pal.Has(c) {
+			problems = append(problems, fmt.Errorf("%s: the palette must contain #%02x%02x%02x, which the renderer uses for the %s", paletteFile, c.R, c.G, c.B, name))
+		}
+	}
+	return pal, problems
+}
+
+// loadDir loads every .png of one folder. check is the rule that folder's pictures must follow; mayBeEmpty says whether having no pictures at all is fine.
+func loadDir(fsys fs.FS, dir, prefix string, mayBeEmpty bool, check func(*image.NRGBA) error) (map[string]*image.NRGBA, []error) {
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		return nil, []error{fmt.Errorf("%s: %w", dir, err)}
@@ -63,6 +94,9 @@ func loadDir(fsys fs.FS, dir, prefix string, check func(*image.NRGBA) error) (ma
 	out := map[string]*image.NRGBA{}
 	for _, e := range entries {
 		name := e.Name()
+		if !e.IsDir() && strings.HasPrefix(name, "README") { // a note for people; Go also cannot embed a folder with nothing in it
+			continue
+		}
 		if e.IsDir() || !strings.HasSuffix(name, ".png") {
 			problems = append(problems, fmt.Errorf("%s/%s: only .png files belong here", dir, name))
 			continue
@@ -85,7 +119,7 @@ func loadDir(fsys fs.FS, dir, prefix string, check func(*image.NRGBA) error) (ma
 		}
 		out[id] = img
 	}
-	if len(out) == 0 && len(problems) == 0 {
+	if len(out) == 0 && len(problems) == 0 && !mayBeEmpty {
 		problems = append(problems, fmt.Errorf("%s: no pictures found", dir))
 	}
 	return out, problems
@@ -174,10 +208,32 @@ func checkGalih(img *image.NRGBA) error {
 	return errors.New("the picture is empty")
 }
 
+// checkFurniture only wants a picture that shows something. Its width must match the item's footprint, which only the catalog knows, so that is checked by the asset check.
+func checkFurniture(img *image.NRGBA) error {
+	b := img.Bounds()
+	if b.Dy() > ArtH || b.Dx() > ArtW {
+		return fmt.Errorf("a furniture picture cannot be larger than the room (%dx%d), this is %dx%d", ArtW, ArtH, b.Dx(), b.Dy())
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if img.NRGBAAt(x, y).A != 0 {
+				return nil
+			}
+		}
+	}
+	return errors.New("the picture is empty")
+}
+
+// Palette is the palette the pictures must follow.
+func (l *Library) Palette() *Palette { return l.pal }
+
 // FloorIDs, WallIDs and GalihIDs list the IDs that can be used, in alphabetical order.
 func (l *Library) FloorIDs() []string { return sortedKeys(l.floors) }
 func (l *Library) WallIDs() []string  { return sortedKeys(l.walls) }
 func (l *Library) GalihIDs() []string { return sortedKeys(l.galih) }
+
+// FurnitureIDs lists the furniture pictures that exist (an item in the catalog may not have one yet).
+func (l *Library) FurnitureIDs() []string { return sortedKeys(l.furn) }
 
 func sortedKeys(m map[string]*image.NRGBA) []string {
 	ids := make([]string, 0, len(m))
@@ -193,3 +249,18 @@ func sortedKeys(m map[string]*image.NRGBA) []string {
 func (l *Library) Floor(id string) (*image.NRGBA, bool) { img, ok := l.floors[id]; return img, ok }
 func (l *Library) Wall(id string) (*image.NRGBA, bool)  { img, ok := l.walls[id]; return img, ok }
 func (l *Library) Galih(id string) (*image.NRGBA, bool) { img, ok := l.galih[id]; return img, ok }
+
+// Furniture gives a furniture picture by ID.
+func (l *Library) Furniture(id string) (*image.NRGBA, bool) { img, ok := l.furn[id]; return img, ok }
+
+// Each calls fn for every picture with the folder it came from, in a steady order. The asset check uses it to look at every picture.
+func (l *Library) Each(fn func(folder, id string, img *image.NRGBA)) {
+	for _, d := range []struct {
+		folder string
+		m      map[string]*image.NRGBA
+	}{{dirGalih, l.galih}, {dirFloors, l.floors}, {dirWalls, l.walls}, {dirFurn, l.furn}} {
+		for _, id := range sortedKeys(d.m) {
+			fn(d.folder, id, d.m[id])
+		}
+	}
+}

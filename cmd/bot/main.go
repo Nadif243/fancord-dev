@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -17,11 +18,13 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/Nadif243/fancord-bot/assets"
+	"github.com/Nadif243/fancord-bot/internal/assetcheck"
 	"github.com/Nadif243/fancord-bot/internal/broadcast"
 	"github.com/Nadif243/fancord-bot/internal/catchup"
 	"github.com/Nadif243/fancord-bot/internal/collabs"
 	"github.com/Nadif243/fancord-bot/internal/config"
 	"github.com/Nadif243/fancord-bot/internal/discord"
+	"github.com/Nadif243/fancord-bot/internal/game"
 	"github.com/Nadif243/fancord-bot/internal/history"
 	"github.com/Nadif243/fancord-bot/internal/ops"
 	"github.com/Nadif243/fancord-bot/internal/outside"
@@ -32,6 +35,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/rodok"
 	"github.com/Nadif243/fancord-bot/internal/rolepanel"
 	"github.com/Nadif243/fancord-bot/internal/room"
+	"github.com/Nadif243/fancord-bot/internal/saves"
 	"github.com/Nadif243/fancord-bot/internal/settings"
 	"github.com/Nadif243/fancord-bot/internal/store"
 	"github.com/Nadif243/fancord-bot/internal/translate"
@@ -50,6 +54,9 @@ const (
 	intentGuildMessages  = discordgo.Intent(1 << 9)
 	intentMessageContent = discordgo.Intent(1 << 15) // privileged
 )
+
+// gameBackupEvery is how often today's backup of the game's save files is refreshed (see saves.Store.Backup).
+const gameBackupEvery = 6 * time.Hour
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -141,12 +148,24 @@ func run(log *slog.Logger) error {
 	log.Info("role panel file ready", "path", cfg.RolesFile)
 	panel := discord.PanelAdapter{S: s}
 
-	// The game's pictures are inside the program (see the assets package). A broken picture stops the bot here, at start, with every problem listed.
-	pictures, err := room.Load(assets.FS)
+	// The game's pictures and item list are inside the program (see the assets package). Anything wrong with them stops the bot here, at start, with every problem listed.
+	art, report := assetcheck.Load(assets.FS, assetcheck.Options{})
+	if art == nil {
+		return fmt.Errorf("game assets are not usable:\n  %s", strings.Join(report.Errors, "\n  "))
+	}
+	for _, w := range report.Warnings {
+		log.Warn("game assets", "note", w)
+	}
+	log.Info("game assets loaded", "floors", len(art.Library.FloorIDs()), "walls", len(art.Library.WallIDs()), "galih", len(art.Library.GalihIDs()), "items", len(art.Catalog.Items()))
+
+	// The game: one save file per player, the rules, and the room painter. The studio is shared with /devroom, so a picture is drawn once.
+	saveStore, err := saves.Open(cfg.GameDir)
 	if err != nil {
 		return err
 	}
-	log.Info("game pictures loaded", "floors", len(pictures.FloorIDs()), "walls", len(pictures.WallIDs()), "galih", len(pictures.GalihIDs()))
+	log.Info("game saves ready", "path", cfg.GameDir)
+	studio := room.NewStudio(art.Library)
+	galih := game.New(art.Catalog, saveStore, studio, log, time.Now)
 
 	// Reading what people type needs the Message Content intent, which must also be switched on in the Developer Portal (Bot -> Privileged Gateway Intents).
 	// Asking for it without that switch makes Discord refuse the connection, so it is asked for only when a fan channel is set at start. A channel set later by /setup then needs one restart.
@@ -158,7 +177,9 @@ func run(log *slog.Logger) error {
 		YouTubeChannelID:     cfg.YouTube.ChannelID,
 		Rodok:                rodok.New(rodokCounts),
 		Roles:                rolepanel.New(panelFile, panel, panel),
-		Room:                 room.NewStudio(pictures),
+		Room:                 studio,
+		Game:                 galih,
+		GameChannel:          live.Getter(settings.Game),
 		DevChannel:           live.Getter(settings.Staff),
 		LinkChannel:          live.Getter(settings.Fans),
 		ReviewRole:           live.Getter(settings.Reviewer),
@@ -231,6 +252,7 @@ func run(log *slog.Logger) error {
 	if community != nil {
 		start(community)
 	}
+	start(func(ctx context.Context) { saveStore.RunBackups(ctx, time.Now, gameBackupEvery, log) })
 
 	log.Info("bot is running; press Ctrl+C to stop", "version", version)
 	<-ctx.Done()

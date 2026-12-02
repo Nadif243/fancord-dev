@@ -25,10 +25,12 @@ const (
 	permViewChannel         int64 = 1 << 10
 	permSendMessages        int64 = 1 << 11
 	permAddReactions        int64 = 1 << 6
+	permAttachFiles         int64 = 1 << 15
 	permReadMessageHistory  int64 = 1 << 16
 	needToPost                    = permViewChannel | permSendMessages
 	needInFanChannel              = needToPost | permAddReactions | permReadMessageHistory
-	setupDefaultPermissions       = permManageGuild // who sees /setup in the command list
+	needInGameChannel             = needToPost | permAttachFiles // room pictures are files
+	setupDefaultPermissions       = permManageGuild              // who sees /setup in the command list
 )
 
 // canSetup says whether this member may use /setup.
@@ -115,10 +117,13 @@ func (r *Router) handleSetup(s *discordgo.Session, i *discordgo.InteractionCreat
 	return replyPrivate(s, i, msg.SetupBad)
 }
 
-// neededPerms is what the bot must be allowed to do in the channel for a setting: the fan channel is read and reacted to, the others only posted in.
+// neededPerms is what the bot must be allowed to do in the channel for a setting: the fan channel is read and reacted to, the game channel gets pictures, the others only posted in.
 func neededPerms(key settings.Key) int64 {
-	if key == settings.Fans {
+	switch key {
+	case settings.Fans:
 		return needInFanChannel
+	case settings.Game:
+		return needInGameChannel
 	}
 	return needToPost
 }
@@ -235,9 +240,12 @@ func setupSave(a SettingsAdmin, env setupEnv, key settings.Key, isRole bool, id 
 		notes = append(notes, msg.SetupNoSave)
 	}
 	if env.MissingPerms {
-		if key == settings.Fans {
+		switch key {
+		case settings.Fans:
 			notes = append(notes, fmt.Sprintf(msg.SetupPermsFans, mention))
-		} else {
+		case settings.Game:
+			notes = append(notes, fmt.Sprintf(msg.SetupPermsGame, mention))
+		default:
 			notes = append(notes, fmt.Sprintf(msg.SetupPermsPost, mention))
 		}
 	}
@@ -248,6 +256,8 @@ func setupSave(a SettingsAdmin, env setupEnv, key settings.Key, isRole bool, id 
 		notes = append(notes, msg.SetupNoteReview)
 	case settings.Ops:
 		notes = append(notes, msg.SetupNoteOps)
+	case settings.Game:
+		notes = append(notes, fmt.Sprintf(msg.SetupNoteGame, mention))
 	case settings.Staff:
 		notes = append(notes, fmt.Sprintf(msg.SetupNoteStaff, mention))
 	case settings.Reminder:

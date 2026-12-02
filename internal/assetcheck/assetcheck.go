@@ -1,0 +1,170 @@
+// Package assetcheck looks at the game's pictures and the catalog together and says whether they agree.
+//
+// It is used in two places: the bot calls Load while starting (so a broken asset stops the bot at once, with every problem listed),
+// and `go run ./cmd/galihcheck` calls it so you can check your work before building.
+package assetcheck
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"github.com/Nadif243/fancord-bot/internal/catalog"
+	"github.com/Nadif243/fancord-bot/internal/room"
+)
+
+// Report is what the check found. An error must be fixed; a warning is only something to know.
+type Report struct {
+	Errors   []string
+	Warnings []string
+}
+
+// OK says there is nothing that must be fixed.
+func (r Report) OK() bool { return len(r.Errors) == 0 }
+
+// Bundle is everything that was loaded, ready for the game to use.
+type Bundle struct {
+	Palette *room.Palette
+	Library *room.Library
+	Catalog *catalog.Catalog
+}
+
+// Options change how strict the check is.
+type Options struct {
+	// Launch is for the day before the real server: an item that is live but has no picture yet is then an error, not a warning.
+	Launch bool
+}
+
+// Load reads and checks everything in fsys. The Bundle is nil when there are errors the game cannot work around.
+func Load(fsys fs.FS, opt Options) (*Bundle, Report) {
+	var rep Report
+	lib, err := room.Load(fsys)
+	if err != nil {
+		rep.Errors = append(rep.Errors, flatten(err)...)
+	}
+	cat, err := loadCatalog(fsys)
+	if err != nil {
+		rep.Errors = append(rep.Errors, flatten(err)...)
+	}
+	if lib == nil || cat == nil {
+		return nil, rep // nothing to cross-check without both
+	}
+	crossCheck(lib, cat, opt, &rep)
+	if !rep.OK() {
+		return nil, rep
+	}
+	return &Bundle{Palette: lib.Palette(), Library: lib, Catalog: cat}, rep
+}
+
+func loadCatalog(fsys fs.FS) (*catalog.Catalog, error) {
+	f, err := fsys.Open("catalog.json")
+	if err != nil {
+		return nil, fmt.Errorf("catalog.json: %w", err)
+	}
+	defer f.Close()
+	return catalog.Parse(f)
+}
+
+// crossCheck compares the pictures with the catalog.
+func crossCheck(lib *room.Library, cat *catalog.Catalog, opt Options, rep *Report) {
+	hasPicture := map[string]bool{}
+
+	// 1. Every picture belongs to a catalog item of the right kind, and fits it.
+	lib.Each(func(folder, id string, img *image.NRGBA) {
+		hasPicture[id] = true
+		// (A picture in the wrong folder cannot get here: Load already refuses an ID whose start does not match its folder, and the catalog ties each ID start to one kind.)
+		it, ok := cat.Get(id)
+		if !ok {
+			rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: there is no catalog entry with this ID", folder, id))
+			return
+		}
+		if it.Kind == catalog.Furniture {
+			if want := room.SpriteWidth(it.Footprint.W, it.Footprint.D); img.Bounds().Dx() != want {
+				rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: a %dx%d item needs a picture %d pixels wide, this one is %d", folder, id, it.Footprint.W, it.Footprint.D, want, img.Bounds().Dx()))
+			}
+		}
+		rep.Errors = append(rep.Errors, paletteProblems(fmt.Sprintf("%s/%s.png", folder, id), img, lib.Palette())...)
+	})
+
+	// 2. Every catalog item has a picture, or is allowed not to have one yet.
+	for _, it := range cat.Items() {
+		if hasPicture[it.ID] {
+			continue
+		}
+		line := fmt.Sprintf("%s: no picture yet in %s/", it.ID, catalog.Folder(it.Kind))
+		switch {
+		case it.Status == catalog.Draft:
+			// still being made; nothing to say
+		case it.Kind != catalog.Furniture:
+			// a Galih, floor or wall cannot be drawn without its picture
+			rep.Errors = append(rep.Errors, line+" (a "+string(it.Kind)+" cannot be shown without it)")
+		case opt.Launch && it.Status == catalog.Live:
+			rep.Errors = append(rep.Errors, line+" (not allowed at launch)")
+		default:
+			rep.Warnings = append(rep.Warnings, line+"; a placeholder box is drawn until it exists")
+		}
+	}
+
+	// 3. The Galih should be about equally strong in total (the plan says no variant is strictly best).
+	var lo, hi *catalog.Item
+	for _, it := range cat.Live(catalog.Galih) {
+		it := it
+		if lo == nil || it.BaseStats.Total() < lo.BaseStats.Total() {
+			lo = &it
+		}
+		if hi == nil || it.BaseStats.Total() > hi.BaseStats.Total() {
+			hi = &it
+		}
+	}
+	if lo != nil && hi.BaseStats.Total()-lo.BaseStats.Total() > 2 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("base stats: %s totals %d but %s totals %d; the plan wants about the same total for every variant", lo.ID, lo.BaseStats.Total(), hi.ID, hi.BaseStats.Total()))
+	}
+
+	slices.Sort(rep.Errors)
+	slices.Sort(rep.Warnings)
+}
+
+// paletteProblems reports pixels whose color is not in the palette. Three are listed per picture, and a count says how many more there are.
+func paletteProblems(name string, img *image.NRGBA, pal *room.Palette) []string {
+	var out []string
+	bad := 0
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := img.NRGBAAt(x, y)
+			if c.A == 0 || pal.Has(c) {
+				continue
+			}
+			bad++
+			if bad <= 3 {
+				out = append(out, fmt.Sprintf("%s: pixel (%d,%d) is #%02x%02x%02x, which is not in the palette", name, x-b.Min.X, y-b.Min.Y, c.R, c.G, c.B))
+			}
+		}
+	}
+	if bad > 3 {
+		out = append(out, fmt.Sprintf("%s: %d pixels in all are not in the palette", name, bad))
+	}
+	return out
+}
+
+// flatten turns a joined error into one line per problem.
+func flatten(err error) []string {
+	if err == nil {
+		return nil
+	}
+	var multi interface{ Unwrap() []error }
+	if errors.As(err, &multi) {
+		var out []string
+		for _, e := range multi.Unwrap() {
+			out = append(out, flatten(e)...)
+		}
+		return out
+	}
+	if inner := errors.Unwrap(err); inner != nil && strings.HasPrefix(err.Error(), "room assets: ") {
+		return flatten(inner)
+	}
+	return []string{err.Error()}
+}

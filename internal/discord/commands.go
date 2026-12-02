@@ -92,6 +92,8 @@ type Deps struct {
 	Rodok            Rodoker              // nil when /rodok is not set up
 	Roles            RolePanel            // nil when the role panel is off
 	Room             RoomShower           // nil when the game pictures are not loaded; /devroom is then not offered at all
+	Game             GameService          // nil when the game is off; /galih is then not offered at all
+	GameChannel      func() string        // where the game works; empty means it is not set up yet
 
 	// These three are asked each time, so /setup can change them while the bot runs. A nil function means "not set".
 	DevChannel  func() string // the staff channel: the only place the dev commands and /collab work
@@ -207,6 +209,10 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 				roomOption("background", msg.DevRoomBackgroundDescription, deps.Room.Backgrounds()),
 			},
 		}, r.handleDevRoom)
+	}
+
+	if deps.Game != nil {
+		r.addGame(deps.Game)
 	}
 
 	// /devrecap posts a past week's recap here, so the layout can be judged without waiting for Sunday.

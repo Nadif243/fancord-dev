@@ -1,6 +1,7 @@
 package room
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -18,6 +19,8 @@ type Scene struct {
 	Floor *image.NRGBA // one floor tile, 32x16, repeated 16 times
 	Wall  *image.NRGBA // one wall strip, 16x80, repeated 4 times on each wall (the right wall mirrored and darker)
 	Items []Item
+	// Palette is used to make the right wall darker without leaving the palette.
+	Palette *Palette
 	// Background fills the canvas first. Nil means transparent, so the room sits on whatever Discord's theme is.
 	Background color.Color
 }
@@ -36,7 +39,7 @@ func Render(sc Scene) (*image.NRGBA, error) {
 	}
 
 	// Walls. Strip i of the left wall sits at x = 59-16i, and the right wall's strips are mirrored copies of the same picture.
-	right := shadeMirror(sc.Wall)
+	right := shadeMirror(sc.Wall, sc.Palette)
 	for i := 0; i < Grid; i++ {
 		y := wallTopY + 8*i
 		stamp(dst, sc.Wall, backX-16*i, y)
@@ -72,6 +75,9 @@ func Render(sc Scene) (*image.NRGBA, error) {
 
 // check refuses a scene that cannot be drawn correctly, and says which part is wrong.
 func (sc Scene) check() error {
+	if sc.Palette == nil || sc.Palette.Len() == 0 {
+		return errors.New("no palette")
+	}
 	if sc.Floor == nil || sc.Floor.Bounds().Dx() != TileW || sc.Floor.Bounds().Dy() != TileH {
 		return fmt.Errorf("floor tile must be %dx%d", TileW, TileH)
 	}
@@ -111,14 +117,14 @@ func stamp(dst, src *image.NRGBA, x, y int) {
 }
 
 // shadeMirror is the picture of the right wall: the wall strip flipped left to right, with every color made darker.
-func shadeMirror(src *image.NRGBA) *image.NRGBA {
+func shadeMirror(src *image.NRGBA, pal *Palette) *image.NRGBA {
 	b := src.Bounds()
 	out := image.NewNRGBA(b)
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			c := src.NRGBAAt(b.Max.X-1-(x-b.Min.X), y)
 			if c.A != 0 {
-				c = darker(c)
+				c = pal.darker(c)
 			}
 			out.SetNRGBA(x, y, c)
 		}

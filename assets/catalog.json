@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "items": [
+    { "id": "galih_red",  "kind": "galih", "rarity": "common", "status": "live", "sources": ["gacha"], "base_stats": { "health": 4, "power": 4, "guard": 3, "speed": 3 } },
+    { "id": "galih_dusk", "kind": "galih", "rarity": "common", "status": "live", "sources": ["gacha"], "base_stats": { "health": 3, "power": 3, "guard": 4, "speed": 4 } },
+
+    { "id": "floor_tatami",           "kind": "floor_style", "rarity": "common", "status": "live", "sources": ["starter"] },
+    { "id": "floor_cream_medallion",  "kind": "floor_style", "rarity": "common", "status": "live", "sources": ["shop"] },
+    { "id": "floor_gold_weave",       "kind": "floor_style", "rarity": "rare",   "status": "live", "sources": ["gacha"] },
+
+    { "id": "wall_plain_wood",     "kind": "wall_style", "rarity": "common", "status": "live", "sources": ["starter"] },
+    { "id": "wall_amber_panel",    "kind": "wall_style", "rarity": "common", "status": "live", "sources": ["shop"] },
+    { "id": "wall_dark_wood",      "kind": "wall_style", "rarity": "common", "status": "live", "sources": ["shop"] },
+    { "id": "wall_shoji_lattice",  "kind": "wall_style", "rarity": "rare",   "status": "live", "sources": ["gacha"] },
+
+    { "id": "furniture_cushion_red",     "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["starter", "gacha"] },
+    { "id": "furniture_cushion_blue",    "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["starter", "gacha"] },
+    { "id": "furniture_food_bowl",       "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["starter", "shop"] },
+    { "id": "furniture_low_table",       "kind": "furniture", "footprint": { "w": 2, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop", "gacha"] },
+    { "id": "furniture_drawer",          "kind": "furniture", "footprint": { "w": 2, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop"] },
+    { "id": "furniture_climbing_post",   "kind": "furniture", "footprint": { "w": 2, "d": 2 }, "rarity": "rare",   "status": "live", "sources": ["gacha"] }
+  ]
+}

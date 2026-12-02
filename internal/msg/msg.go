@@ -1112,6 +1112,9 @@ const (
 	SetupPermsPost = "I may not be able to post in %s. I need View Channel and Send Messages there; check the channel's permissions."
 	SetupPermsFans = "I may not be able to work in %s. I need View Channel, Send Messages, Add Reactions and Read Message History there; check the channel's permissions."
 
+	SetupPermsGame = "I may not be able to work in %s. I need View Channel, Send Messages and Attach Files there (room pictures are files); check the channel's permissions."
+	SetupNoteGame  = "The Galih game now works only in %s. Until a channel is set, /galih answers that the game is not ready."
+
 	SetupNoteAnnounce  = "A stream already announced keeps being updated in the channel it was posted in. The recap and tweets follow this channel unless they have their own."
 	SetupNoteReview    = "Candidates already waiting keep their buttons where they are; new ones go here."
 	SetupNoteOps       = "The heartbeat posts a fresh message there on its next beat; the old one stays where it was."
@@ -1290,4 +1293,34 @@ func RolePanelPublished(channel string, posted, updated, deleted int, fixed, mis
 // RolePanelPublishFailed reports a publish that stopped halfway.
 func RolePanelPublishFailed(err error) string {
 	return "⚠️ I could not finish posting the panel: " + err.Error() + "\nCheck that I can see the channel, send messages and embed links there, then run /rolepanel publish again."
+}
+
+// ---- Galih game (Indonesian) --------------------------------------------
+
+const (
+	GalihDescription        = "Main game Galih"
+	GalihStartDescription   = "Mulai bermain: pilih Galih pertamamu dan dapatkan hadiah gratis"
+	GalihVariantDescription = "Galih pertama yang kamu pilih"
+
+	GalihNoChannel  = "Game Galih belum siap dimainkan. Minta pengurus mengatur channel game lewat /setup."
+	GalihUnknown    = "Galih itu tidak bisa dipilih. Pilih salah satu dari daftar."
+	GalihSaveFailed = "Maaf, data permainanmu gagal disimpan. Coba lagi sebentar lagi."
+	GalihSaveDamage = "Data permainanmu bermasalah, jadi tidak aku ubah. Tolong hubungi pengurus."
+	GalihTooNew     = "Data permainanmu ditulis oleh versi bot yang lebih baru, jadi tidak aku ubah. Tolong hubungi pengurus."
+	GalihNoPicture  = "(Gambar ruangan belum bisa ditampilkan sekarang.)"
+)
+
+// GalihWrongChannel tells someone to play in the game channel.
+func GalihWrongChannel(channelID string) string {
+	return "Game Galih hanya bisa dimainkan di <#" + channelID + ">."
+}
+
+// GalihStarted is the public welcome. The names come from the catalog (our own file), but are still escaped like any outside text.
+func GalihStarted(galih, gift string) string {
+	return "**" + escape(galih) + "** menjadi Galih pertamamu! Kamu juga mendapat hadiah gratis: **" + escape(gift) + "**. Ini ruanganmu:"
+}
+
+// GalihAlready is the private answer to someone who has already started.
+func GalihAlready(galih string) string {
+	return "Kamu sudah mulai bermain. Galih pertamamu: **" + escape(galih) + "**."
 }

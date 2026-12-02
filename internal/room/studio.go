@@ -102,7 +102,7 @@ func (s *Studio) Show(req ShowRequest) (Shown, error) {
 		}
 		key := strings.Join([]string{req.Scene, req.Floor, req.Wall, req.Galih, kind}, "|")
 		data, err := s.cache.Get(key, func() ([]byte, error) {
-			img, err := Render(Scene{Floor: floor, Wall: wall, Items: sceneItems(req.Scene, galih), Background: bg})
+			img, err := Render(Scene{Floor: floor, Wall: wall, Items: sceneItems(req.Scene, galih), Palette: s.lib.Palette(), Background: bg})
 			if err != nil {
 				return nil, err
 			}

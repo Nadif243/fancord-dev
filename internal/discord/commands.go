@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/partners"
 	"github.com/Nadif243/fancord-bot/internal/rodok"
 	"github.com/Nadif243/fancord-bot/internal/rolepanel"
+	"github.com/Nadif243/fancord-bot/internal/room"
 	"github.com/Nadif243/fancord-bot/internal/which"
 )
 
@@ -33,6 +35,16 @@ type StreamSource interface {
 // *recap.Service satisfies it.
 type RecapPreviewer interface {
 	Preview(channelID string, weeksAgo int) error
+}
+
+// RoomShower draws the test rooms of /devroom and lists what can be chosen. *room.Studio satisfies it.
+type RoomShower interface {
+	Scenes() []string
+	FloorIDs() []string
+	WallIDs() []string
+	GalihIDs() []string
+	Backgrounds() []string
+	Show(req room.ShowRequest) (room.Shown, error)
 }
 
 // ReminderPreviewer posts this week's collab reminder into a channel and says how many streams it listed and how many the week has. *recap.Service satisfies it.
@@ -79,6 +91,7 @@ type Deps struct {
 	Which            NicknameAsker        // nil when there are no nickname questions
 	Rodok            Rodoker              // nil when /rodok is not set up
 	Roles            RolePanel            // nil when the role panel is off
+	Room             RoomShower           // nil when the game pictures are not loaded; /devroom is then not offered at all
 
 	// These three are asked each time, so /setup can change them while the bot runs. A nil function means "not set".
 	DevChannel  func() string // the staff channel: the only place the dev commands and /collab work
@@ -180,6 +193,21 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 			Required:    false,
 		}},
 	}, r.handleDevCheck)
+
+	// /devroom draws a test room from the game's pictures. Its choices are read from the loaded pictures once, here.
+	if deps.Room != nil {
+		r.add(&discordgo.ApplicationCommand{
+			Name:        "devroom",
+			Description: msg.DevRoomDescription,
+			Options: []*discordgo.ApplicationCommandOption{
+				roomOption("scene", msg.DevRoomSceneDescription, deps.Room.Scenes()),
+				roomOption("floor", msg.DevRoomFloorDescription, deps.Room.FloorIDs()),
+				roomOption("wall", msg.DevRoomWallDescription, deps.Room.WallIDs()),
+				roomOption("galih", msg.DevRoomGalihDescription, deps.Room.GalihIDs()),
+				roomOption("background", msg.DevRoomBackgroundDescription, deps.Room.Backgrounds()),
+			},
+		}, r.handleDevRoom)
+	}
 
 	// /devrecap posts a past week's recap here, so the layout can be judged without waiting for Sunday.
 	r.add(&discordgo.ApplicationCommand{
@@ -807,6 +835,58 @@ func (r *Router) handleDevCheck(s *discordgo.Session, i *discordgo.InteractionCr
 	return editReply(s, i, devCheckText(scan))
 }
 
+// roomOption is one optional text option of /devroom that offers a fixed list of choices (Discord allows at most 25).
+func roomOption(name, description string, values []string) *discordgo.ApplicationCommandOption {
+	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0, len(values))
+	for _, v := range values {
+		choices = append(choices, &discordgo.ApplicationCommandOptionChoice{Name: v, Value: v})
+	}
+	return &discordgo.ApplicationCommandOption{
+		Type:        discordgo.ApplicationCommandOptionString,
+		Name:        name,
+		Description: description,
+		Choices:     choices[:min(len(choices), 25)],
+	}
+}
+
+// handleDevRoom draws a test room and shows the picture(s) in the reply. Any option left empty means "the first one".
+func (r *Router) handleDevRoom(s *discordgo.Session, i *discordgo.InteractionCreate) error {
+	if !r.inDevChannel(i) {
+		return reply(s, i, msg.DevOnly)
+	}
+	if r.deps.Room == nil {
+		return reply(s, i, msg.CommandFailed)
+	}
+
+	var req room.ShowRequest
+	for _, opt := range i.ApplicationCommandData().Options {
+		switch opt.Name {
+		case "scene":
+			req.Scene = opt.StringValue()
+		case "floor":
+			req.Floor = opt.StringValue()
+		case "wall":
+			req.Wall = opt.StringValue()
+		case "galih":
+			req.Galih = opt.StringValue()
+		case "background":
+			req.Background = opt.StringValue()
+		}
+	}
+
+	// Drawing is quick, but the 3-second rule is strict and sending files is not, so answer "thinking..." first.
+	if err := deferReply(s, i); err != nil {
+		return err
+	}
+	shown, err := r.deps.Room.Show(req)
+	if err != nil {
+		_ = editReply(s, i, msg.DevRoomFailed(err.Error()))
+		return fmt.Errorf("draw dev room %+v: %w", req, err)
+	}
+	got := shown.Request // with the empty options filled in, so the caption says what was really drawn
+	return editReplyFiles(s, i, msg.DevRoomCaption(got.Scene, got.Floor, got.Wall, got.Galih), shown.Pictures)
+}
+
 // handleDevRecap posts the recap of the chosen week into this channel.
 func (r *Router) handleDevRecap(s *discordgo.Session, i *discordgo.InteractionCreate) error {
 	if !r.inDevChannel(i) {
@@ -969,6 +1049,16 @@ func deferReply(s *discordgo.Session, i *discordgo.InteractionCreate) error {
 // editReply replaces the "thinking..." message with the real answer.
 func editReply(s *discordgo.Session, i *discordgo.InteractionCreate, content string) error {
 	_, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &content})
+	return err
+}
+
+// editReplyFiles replaces the "thinking..." message with text and picture files.
+func editReplyFiles(s *discordgo.Session, i *discordgo.InteractionCreate, content string, pictures []room.Picture) error {
+	files := make([]*discordgo.File, 0, len(pictures))
+	for _, p := range pictures {
+		files = append(files, &discordgo.File{Name: p.Name, ContentType: "image/png", Reader: bytes.NewReader(p.PNG)})
+	}
+	_, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &content, Files: files})
 	return err
 }
 

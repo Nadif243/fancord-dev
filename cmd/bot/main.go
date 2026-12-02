@@ -16,6 +16,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/joho/godotenv"
 
+	"github.com/Nadif243/fancord-bot/assets"
 	"github.com/Nadif243/fancord-bot/internal/broadcast"
 	"github.com/Nadif243/fancord-bot/internal/catchup"
 	"github.com/Nadif243/fancord-bot/internal/collabs"
@@ -30,6 +31,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/relay"
 	"github.com/Nadif243/fancord-bot/internal/rodok"
 	"github.com/Nadif243/fancord-bot/internal/rolepanel"
+	"github.com/Nadif243/fancord-bot/internal/room"
 	"github.com/Nadif243/fancord-bot/internal/settings"
 	"github.com/Nadif243/fancord-bot/internal/store"
 	"github.com/Nadif243/fancord-bot/internal/translate"
@@ -139,6 +141,13 @@ func run(log *slog.Logger) error {
 	log.Info("role panel file ready", "path", cfg.RolesFile)
 	panel := discord.PanelAdapter{S: s}
 
+	// The game's pictures are inside the program (see the assets package). A broken picture stops the bot here, at start, with every problem listed.
+	pictures, err := room.Load(assets.FS)
+	if err != nil {
+		return err
+	}
+	log.Info("game pictures loaded", "floors", len(pictures.FloorIDs()), "walls", len(pictures.WallIDs()), "galih", len(pictures.GalihIDs()))
+
 	// Reading what people type needs the Message Content intent, which must also be switched on in the Developer Portal (Bot -> Privileged Gateway Intents).
 	// Asking for it without that switch makes Discord refuse the connection, so it is asked for only when a fan channel is set at start. A channel set later by /setup then needs one restart.
 	listening := yf != nil && live.Get(settings.Fans) != ""
@@ -149,6 +158,7 @@ func run(log *slog.Logger) error {
 		YouTubeChannelID:     cfg.YouTube.ChannelID,
 		Rodok:                rodok.New(rodokCounts),
 		Roles:                rolepanel.New(panelFile, panel, panel),
+		Room:                 room.NewStudio(pictures),
 		DevChannel:           live.Getter(settings.Staff),
 		LinkChannel:          live.Getter(settings.Fans),
 		ReviewRole:           live.Getter(settings.Reviewer),

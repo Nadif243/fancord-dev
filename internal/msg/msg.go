@@ -45,6 +45,13 @@ const (
 	DevCheckPagesDescription   = "Jumlah halaman yang dicek, 50 video per halaman (1-5, bawaan 1)"
 	DevCheckNoKey              = "YouTube belum diatur. Isi YOUTUBE_API_KEY di .env lalu jalankan ulang bot."
 	DevCheckNoChannel          = "Belum ada channel. Isi YOUTUBE_CHANNEL_ID di .env atau isi opsi channel."
+
+	DevRoomDescription           = "Tampilkan ruangan uji Galih (khusus dev)"
+	DevRoomSceneDescription      = "Kondisi: furnished (berisi), empty (kosong), depth (tes tumpang tindih)"
+	DevRoomFloorDescription      = "Gaya lantai; kosong = yang pertama"
+	DevRoomWallDescription       = "Gaya dinding; kosong = yang pertama"
+	DevRoomGalihDescription      = "Galih yang berdiri di ruangan; kosong = yang pertama"
+	DevRoomBackgroundDescription = "Latar: both (dua gambar), solid (ungu malam), transparent (tembus pandang)"
 )
 
 // StreamUpcomingHead starts every announcement of her own waiting rooms. The bot recognises its own waiting rooms by it (a collab on another channel starts differently): broadcast.Announcer.Waiting() finds the stored messages by this text. Changing it makes the bot forget the waiting rooms it already posted, so after a change, old ones are no longer found.
@@ -252,6 +259,16 @@ func DevStreamSet(state string) string {
 // DevCheckFailed is shown when YouTube could not be read. The detail comes from the youtube package, which never includes the API key.
 func DevCheckFailed(detail string) string {
 	return "Gagal mengecek YouTube: " + detail
+}
+
+// DevRoomFailed is shown when the test room could not be drawn. The detail is English: it only goes to the staff channel.
+func DevRoomFailed(detail string) string {
+	return "Gagal menggambar ruangan: " + detail
+}
+
+// DevRoomCaption is the line above the test pictures. The names are asset IDs (lowercase letters, digits and _), which are safe to show as they are.
+func DevRoomCaption(scene, floor, wall, galih string) string {
+	return fmt.Sprintf("Ruangan uji **%s**: %s, %s, %s", scene, floor, wall, galih)
 }
 
 func DevCheckNone(checked int) string {

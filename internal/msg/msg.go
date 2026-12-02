@@ -1050,29 +1050,29 @@ func RodokLocked(wait time.Duration) string {
 // Everything here is a PLACEHOLDER text: change the words here; nothing else needs to move.
 
 const (
-	GlazeDescription       = "Nge-glaze (memuji berlebihan) seseorang"
+	GlazeDescription       = "Glazing (menyanjung) seseorang"
 	GlazeOptionDescription = "Siapa yang mau diglaze"
 	GlazeGuildOnly         = "Perintah ini hanya bisa dipakai di server."
 
-	GlazeSelf = "Glaze diri sendiri? Percaya diri sih, tapi jangan di sini."
-	GlazeBot  = "Bot tidak butuh dipuji, makasih ya :)"
+	GlazeSelf = "#Okay Mr. NPD"
+	GlazeBot  = "Bot tidak butuh dipuji, tapi makasih ya ♡"
 
 	// GlazeProtected is the answer when the person picked is on the protected list (GLAZE_PROTECTED_USERS in .env).
-	GlazeProtected = "Yang ini tidak bisa diglaze."
+	GlazeProtected = "Mf is a chud, I ain't gon glaze this mf."
 )
 
 // Glaze is the public answer. who and target are Discord user IDs, shown as mentions (the message is sent so that they ping nobody).
 func Glaze(who, target string, n int) string {
-	return fmt.Sprintf("<@%s> nge-glaze <@%s> **%dx**", who, target, n)
+	return fmt.Sprintf("<@%s> is glazing <@%s> **%dx**", who, target, n)
 }
 
 // The leaderboard, /glazeboard.
 const (
 	GlazeBoardDescription       = "Papan peringkat glaze"
 	GlazeBoardOptionDescription = "Mau lihat glazer atau glazed?"
-	GlazeBoardChoiceDoers       = "Glazer (paling sering nge-glaze)"
+	GlazeBoardChoiceDoers       = "Glazer (paling sering glazing)"
 	GlazeBoardChoiceTargets     = "Glazed (paling sering diglaze)"
-	GlazeBoardEmpty             = "Belum ada yang nge-glaze. Jadilah yang pertama!"
+	GlazeBoardEmpty             = "Belum ada yang nge-glaze. Ayo duluan"
 	GlazeBoardOff               = "Papan glaze belum tersedia."
 )
 
@@ -1081,14 +1081,14 @@ func GlazeBoardTitle(doers bool) string {
 	if doers {
 		return "🍩 Papan Glaze · Glazer"
 	}
-	return "✨ Papan Glaze · Glazed"
+	return "✨ Papan Glaze · The Glazed"
 }
 
 // GlazeBoardLine is one place on the board. The ID is shown as a mention, which an embed shows as a name without pinging anyone.
 func GlazeBoardLine(rank int, id string, total, people int, doers bool) string {
 	what := "diglaze oleh %d orang"
 	if doers {
-		what = "nge-glaze %d orang"
+		what = "glazing %d orang"
 	}
 	return fmt.Sprintf("%s <@%s> · **%dx** · "+what, medal(rank), id, total, people)
 }
@@ -1106,11 +1106,11 @@ func GlazeBoardFooter(total int) string {
 // GlazeCooling and GlazeLocked are the spam messages. wait is how long until the person may try again.
 func GlazeCooling(wait time.Duration) string {
 	secs := int((wait + time.Second - 1) / time.Second) // round up, so never "0 detik"
-	return fmt.Sprintf("Kecepatan! Tunggu %d detik lagi baru glaze lagi.", secs)
+	return fmt.Sprintf("Kekencengan! Tunggu %d detik lagi baru bisa glazing lagi.", secs)
 }
 
 func GlazeLocked(wait time.Duration) string {
-	return fmt.Sprintf("Glaze-nya kebanyakan. Sabar, boleh glaze lagi %s lagi.", duration(wait))
+	return fmt.Sprintf("Holy sucker. Sabar, glazing lagi nanti %s lagi.", duration(wait))
 }
 
 // ---- /setup (English: for the fancord head and staff) ---------------------

@@ -24,12 +24,14 @@ type Layout struct {
 	Floor, Wall string // style IDs
 	Galih       []GalihAt
 	Items       []ItemAt
+	// Grid writes the "x,y" of every tile on top of the room, so a player can tell which tile is which.
+	Grid bool
 }
 
 // key is a text that is the same for equal layouts and different for different ones.
 func (l Layout) key(background string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%s", background, l.Floor, l.Wall)
+	fmt.Fprintf(&b, "%s|%s|%s|grid=%t", background, l.Floor, l.Wall, l.Grid)
 	for _, g := range l.Galih {
 		fmt.Fprintf(&b, "|g:%s@%d,%d", g.ID, g.X, g.Y)
 	}
@@ -77,6 +79,9 @@ func (s *Studio) RenderRoom(l Layout, background string) ([]byte, error) {
 		img, err := Render(Scene{Floor: floor, Wall: wall, Items: items, Palette: s.lib.Palette(), Background: bg})
 		if err != nil {
 			return nil, err
+		}
+		if l.Grid {
+			drawGrid(img)
 		}
 		return EncodePNG(Enlarge(img, Scale))
 	})

@@ -24,6 +24,15 @@ type GameService interface {
 	Weekly(userID string) (game.WeeklyResult, error)
 	Care(userID string) (game.CareResult, error)
 	Train(userID string, slot int, stat string, heavy bool) (game.TrainResult, error)
+
+	// the rooms (see rooms.go in the game package); index is the room counted from 0
+	Look(viewer, owner string, index int, withGrid bool) (game.RoomLook, error)
+	Place(userID string, index int, item string, x, y int) (game.RoomResult, error)
+	Move(userID string, index int, fromX, fromY, toX, toY int) (game.RoomResult, error)
+	PickUp(userID string, index int, x, y int) (game.RoomResult, error)
+	SetStyle(userID string, index int, kind catalog.Kind, id string) (game.RoomResult, error)
+	Unplaced(userID string) ([]game.OwnedItem, error)
+	Styles(userID string, kind catalog.Kind) ([]game.OwnedItem, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.
@@ -83,13 +92,21 @@ func shortChoice(s string) string {
 
 func (r *Router) gameChannel() string { return current(r.deps.GameChannel) }
 
-// handleGalih is every /galih command. Each first checks that it was used in the game channel, then does its part.
-func (r *Router) handleGalih(s *discordgo.Session, i *discordgo.InteractionCreate) error {
+// inGameChannel checks that a command was used in the game channel. When it was not, the answer ("set up the channel" or "go to #channel") has already been sent, and ok is false.
+func (r *Router) inGameChannel(s *discordgo.Session, i *discordgo.InteractionCreate) (ok bool, err error) {
 	switch ch := r.gameChannel(); {
 	case ch == "":
-		return replyPrivate(s, i, msg.GalihNoChannel)
+		return false, replyPrivate(s, i, msg.GalihNoChannel)
 	case i.ChannelID != ch:
-		return replyPrivate(s, i, msg.GalihWrongChannel(ch))
+		return false, replyPrivate(s, i, msg.GalihWrongChannel(ch))
+	}
+	return true, nil
+}
+
+// handleGalih is every /galih command. Each first checks that it was used in the game channel, then does its part.
+func (r *Router) handleGalih(s *discordgo.Session, i *discordgo.InteractionCreate) error {
+	if ok, err := r.inGameChannel(s, i); !ok {
+		return err
 	}
 	opts := i.ApplicationCommandData().Options
 	if len(opts) == 0 {

@@ -124,9 +124,13 @@ func (s *Service) Start(userID, variant string) (Started, error) {
 
 // Picture draws room number `index` (from 0) of a player. It returns nil when the room cannot be drawn, and says why in the log:
 // a missing picture must never stop the game from answering in text.
-func (s *Service) picture(p player.Player, index int) []byte {
+func (s *Service) picture(p player.Player, index int) []byte { return s.pictureWith(p, index, false) }
+
+// pictureWith is picture, with the coordinate grid written on it when grid is true.
+func (s *Service) pictureWith(p player.Player, index int, grid bool) []byte {
 	l, err := s.Layout(p, index)
 	if err == nil {
+		l.Grid = grid
 		var png []byte
 		if png, err = s.paint.RenderRoom(l, room.BackgroundSolid); err == nil {
 			return png

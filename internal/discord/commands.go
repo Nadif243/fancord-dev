@@ -222,6 +222,9 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 	if deps.GameClock != nil {
 		r.addDevClock()
 	}
+	if deps.Game != nil {
+		r.addRoom()
+	}
 
 	// /devrecap posts a past week's recap here, so the layout can be judged without waiting for Sunday.
 	r.add(&discordgo.ApplicationCommand{

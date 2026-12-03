@@ -1,0 +1,122 @@
+package msg
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The texts of /room (Indonesian). A working draft, like the rest of the game's wording.
+
+const (
+	RoomDescription       = "Atur dan lihat ruangan Galih"
+	RoomViewDescription   = "Lihat ruangan, milikmu atau milik orang lain"
+	RoomViewUserOption    = "Pemilik ruangan; kosong = ruanganmu"
+	RoomRoomOption        = "Nomor ruangan (1 sampai 4); kosong = ruangan pertama"
+	RoomViewGridOption    = "Tulis nomor (x,y) di setiap petak lantai"
+	RoomPlaceDescription  = "Taruh furnitur dari koleksimu di lantai"
+	RoomItemOption        = "Furnitur yang ditaruh"
+	RoomXOption           = "Petak x (1 sampai 4, makin besar makin ke arah dinding kanan)"
+	RoomYOption           = "Petak y (1 sampai 4, makin besar makin ke arah dinding kiri)"
+	RoomMoveDescription   = "Pindahkan furnitur ke petak lain"
+	RoomFromXOption       = "Petak x salah satu bagian furnitur yang dipindah"
+	RoomFromYOption       = "Petak y salah satu bagian furnitur yang dipindah"
+	RoomToXOption         = "Petak x tujuan (sudut belakang furnitur)"
+	RoomToYOption         = "Petak y tujuan (sudut belakang furnitur)"
+	RoomPickupDescription = "Ambil furnitur dari lantai (tetap jadi milikmu)"
+	RoomFloorDescription  = "Ganti lantai ruangan"
+	RoomWallDescription   = "Ganti dinding ruangan"
+	RoomStyleOption       = "Pilihan yang kamu punya"
+	RoomNoSuchRoom        = "Ruangan itu belum ada."
+	RoomNotFurniture      = "Itu bukan furnitur."
+	RoomNotOwned          = "Kamu tidak punya furnitur itu yang masih bebas. Yang sudah ditaruh harus diambil dulu."
+	RoomOutOfRoom         = "Furnitur itu tidak muat di sana: seluruhnya harus berada di dalam lantai 4x4."
+	RoomBlocked           = "Sudah ada furnitur lain di sana."
+	RoomNothingThere      = "Tidak ada furnitur di petak itu."
+	RoomNotAStyle         = "Itu bukan lantai atau dinding."
+	RoomStyleNotOwned     = "Kamu belum punya pilihan itu."
+	RoomNoSuchPlayer      = "Orang itu belum mulai bermain game Galih."
+	roomGridLegend        = "Angka di petak adalah x,y: x makin besar ke arah dinding kanan, y makin besar ke arah dinding kiri."
+	roomPlacedUnchanged   = "sudah ada di sana."
+	roomStyleUnchanged    = "Ruangan itu sudah memakainya."
+	roomListLimit         = 12 // how many pieces a room's text lists before it says "dan lainnya"
+)
+
+// RoomNoStanding tells somebody to leave room for the Galih.
+func RoomNoStanding(tiles int) string {
+	return fmt.Sprintf("Sisakan minimal %d petak kosong supaya Galih punya tempat berdiri.", tiles)
+}
+
+// RoomPiece is one piece of furniture in a room's text.
+type RoomPiece struct {
+	Name string
+	X, Y int
+	W, D int
+}
+
+// RoomShown is what the picture of a room is about.
+type RoomShown struct {
+	Owner       string // the owner's Discord ID
+	Mine        bool
+	Room, Rooms int // Room counted from 0
+	Floor, Wall string
+	Pieces      []RoomPiece
+	FreeTiles   int
+	Grid        bool
+}
+
+// RoomView is the text under a picture of a room.
+func RoomView(r RoomShown, done []Collected) string {
+	var b strings.Builder
+	b.WriteString(collected(done))
+	fmt.Fprintf(&b, "**Ruangan %d dari %d** milik <@%s>\n", r.Room+1, r.Rooms, r.Owner)
+	fmt.Fprintf(&b, "Lantai: %s · Dinding: %s · Petak kosong: %d\n", escape(r.Floor), escape(r.Wall), r.FreeTiles)
+	if len(r.Pieces) == 0 {
+		b.WriteString("Isi: kosong")
+	} else {
+		items := make([]string, 0, roomListLimit+1)
+		for n, p := range r.Pieces {
+			if n == roomListLimit {
+				items = append(items, fmt.Sprintf("dan %d lainnya", len(r.Pieces)-roomListLimit))
+				break
+			}
+			items = append(items, fmt.Sprintf("%s (%d,%d)", escape(p.Name), p.X, p.Y))
+		}
+		b.WriteString("Isi: " + strings.Join(items, ", "))
+	}
+	if r.Grid {
+		b.WriteString("\n" + roomGridLegend)
+	}
+	return b.String()
+}
+
+func inRoom(room int) string { return fmt.Sprintf("ruangan %d", room+1) }
+
+// RoomPlaced answers a piece put on the floor.
+func RoomPlaced(name string, x, y, room int, done []Collected) string {
+	return collected(done) + fmt.Sprintf("**%s** ditaruh di petak (%d,%d) di %s.", escape(name), x, y, inRoom(room))
+}
+
+// RoomMoved answers a piece moved; changed is false when it was already there.
+func RoomMoved(name string, x, y, room int, changed bool, done []Collected) string {
+	if !changed {
+		return collected(done) + fmt.Sprintf("**%s** %s", escape(name), roomPlacedUnchanged)
+	}
+	return collected(done) + fmt.Sprintf("**%s** dipindah ke petak (%d,%d) di %s.", escape(name), x, y, inRoom(room))
+}
+
+// RoomPickedUp answers a piece taken off the floor.
+func RoomPickedUp(name string, room int, done []Collected) string {
+	return collected(done) + fmt.Sprintf("**%s** diambil dari %s. Masih jadi milikmu.", escape(name), inRoom(room))
+}
+
+// RoomStyleSet answers a changed floor or wall.
+func RoomStyleSet(isWall bool, name string, room int, changed bool, done []Collected) string {
+	if !changed {
+		return collected(done) + roomStyleUnchanged
+	}
+	what := "Lantai"
+	if isWall {
+		what = "Dinding"
+	}
+	return collected(done) + fmt.Sprintf("%s %s diganti jadi **%s**.", what, inRoom(room), escape(name))
+}

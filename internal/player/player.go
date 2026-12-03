@@ -36,6 +36,16 @@ var ErrTooNew = errors.New("save was written by a newer version of the bot")
 type Bond struct {
 	Level    int `json:"level"`
 	Progress int `json:"progress"`
+	// WaterDays is how many care days in a row this Galih had water and no food. A long run slowly costs bond progress; food ends it.
+	WaterDays int `json:"water_days,omitempty"`
+}
+
+// Training is a heavy training that is under way. It finishes by itself at Until: nothing runs in the background, the result is collected
+// the next time the player opens the game.
+type Training struct {
+	Stat  string    `json:"stat"` // one of catalog.StatNames
+	Gain  int       `json:"gain"` // the most points it will add (the stat's cap may allow fewer)
+	Until time.Time `json:"until"`
 }
 
 // Galih is one of the player's Galih. Its base stats come from the catalog by variant; only what training added is stored here.
@@ -43,6 +53,7 @@ type Galih struct {
 	Variant   string            `json:"variant"`
 	Trained   catalog.Stats     `json:"trained"`
 	Bond      Bond              `json:"bond"`
+	Training  *Training         `json:"training,omitempty"`  // a heavy training in progress, if any
 	Equipment map[string]string `json:"equipment,omitempty"` // stage 2
 }
 
@@ -66,6 +77,13 @@ type Streak struct {
 	LastDay string `json:"last_day,omitempty"`
 }
 
+// Today is what the player has already done on one WIB day, so the daily limits hold. When Day is not today, the counts are from an earlier day and mean nothing.
+type Today struct {
+	Day   string `json:"day,omitempty"`
+	Care  int    `json:"care,omitempty"`  // how many times "care all" was pressed
+	Train int    `json:"train,omitempty"` // how many instant trainings were done
+}
+
 // Claims are the last day or week each reward was taken, so a button pressed twice pays once.
 type Claims struct {
 	Daily  string `json:"daily,omitempty"`
@@ -84,6 +102,7 @@ type Player struct {
 	Rooms        []Room         `json:"rooms"`     // the rooms that are unlocked; the first is the starter room
 	Streak       Streak         `json:"streak"`
 	Claims       Claims         `json:"claims"`
+	Today        Today          `json:"today"`
 	Achievements map[string]int `json:"achievements"`
 	Pity         map[string]int `json:"pity"` // gacha pity counters
 }
@@ -125,8 +144,13 @@ func (p Player) Validate() error {
 		if s := g.Trained; s.Health < 0 || s.Power < 0 || s.Guard < 0 || s.Speed < 0 {
 			add("galih %d has negative trained points", n+1)
 		}
-		if g.Bond.Level < 0 || g.Bond.Progress < 0 {
+		if g.Bond.Level < 0 || g.Bond.Progress < 0 || g.Bond.WaterDays < 0 {
 			add("galih %d has a negative bond", n+1)
+		}
+		if t := g.Training; t != nil {
+			if _, ok := (catalog.Stats{}).Get(t.Stat); !ok || t.Gain < 1 || t.Until.IsZero() {
+				add("galih %d has a training that makes no sense (stat %q, gain %d)", n+1, t.Stat, t.Gain)
+			}
 		}
 	}
 	if p.Coins < 0 || p.Fragments < 0 {
@@ -152,6 +176,9 @@ func (p Player) Validate() error {
 	}
 	if p.Streak.Count < 0 {
 		add("negative streak")
+	}
+	if p.Today.Care < 0 || p.Today.Train < 0 {
+		add("negative daily counts")
 	}
 	for k, n := range p.Achievements {
 		if n < 0 {
@@ -255,6 +282,10 @@ func (p Player) Clone() Player {
 	c.Galih = make([]Galih, len(p.Galih))
 	for i, g := range p.Galih {
 		c.Galih[i] = g
+		if g.Training != nil {
+			t := *g.Training
+			c.Galih[i].Training = &t
+		}
 		if g.Equipment != nil {
 			c.Galih[i].Equipment = make(map[string]string, len(g.Equipment))
 			for k, v := range g.Equipment {

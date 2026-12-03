@@ -1,4 +1,4 @@
-// Package catalog is the list of every item in the game: Galih variants, floor styles, wall styles and furniture.
+// Package catalog is the list of every item in the game: Galih variants, floor styles, wall styles, furniture and food.
 //
 // The list lives in a file (assets/catalog.json), never in code, so adding an item is adding a line there and a picture next to it.
 // A player's save refers to items only by their ID, which is why an ID can never change once the game has launched.
@@ -28,6 +28,8 @@ const (
 	Floor     Kind = "floor_style"
 	Wall      Kind = "wall_style"
 	Furniture Kind = "furniture"
+	// Food is eaten by Galih to raise bond. It has no picture of its own yet (an icon or emoji is shown), so it has no folder in assets/.
+	Food Kind = "food"
 )
 
 // Rarity has three tiers. Special items come only from events and the stream.
@@ -49,6 +51,8 @@ const (
 	Gacha   Source = "gacha"
 	Event   Source = "event"
 	Stream  Source = "stream"
+	// Reward: given by the game itself (the daily and weekly rewards, achievements).
+	Reward Source = "reward"
 )
 
 // Status is where an item is in its life.
@@ -70,6 +74,49 @@ type Stats struct {
 
 // Total is the sum of the four numbers.
 func (s Stats) Total() int { return s.Health + s.Power + s.Guard + s.Speed }
+
+// The four stat names, as they are written in saves and commands.
+const (
+	StatHealth = "health"
+	StatPower  = "power"
+	StatGuard  = "guard"
+	StatSpeed  = "speed"
+)
+
+// StatNames lists the four stats in their usual order.
+var StatNames = []string{StatHealth, StatPower, StatGuard, StatSpeed}
+
+// Get returns the value of the named stat (ok is false for a name that is not a stat).
+func (s Stats) Get(name string) (int, bool) {
+	switch name {
+	case StatHealth:
+		return s.Health, true
+	case StatPower:
+		return s.Power, true
+	case StatGuard:
+		return s.Guard, true
+	case StatSpeed:
+		return s.Speed, true
+	}
+	return 0, false
+}
+
+// With returns a copy with the named stat set to v (ok is false for a name that is not a stat).
+func (s Stats) With(name string, v int) (Stats, bool) {
+	switch name {
+	case StatHealth:
+		s.Health = v
+	case StatPower:
+		s.Power = v
+	case StatGuard:
+		s.Guard = v
+	case StatSpeed:
+		s.Speed = v
+	default:
+		return s, false
+	}
+	return s, true
+}
 
 // Footprint is how many tiles a piece of furniture covers: W along x (toward the right wall), D along y (toward the left wall).
 type Footprint struct {
@@ -119,15 +166,16 @@ var kindInfo = map[Kind]struct{ Prefix, Folder string }{
 	Floor:     {"floor_", "floor_styles"},
 	Wall:      {"wall_", "wall_styles"},
 	Furniture: {"furniture_", "furniture"},
+	Food:      {"food_", ""},
 }
 
-// Folder is the assets folder that holds the pictures of a kind ("" for an unknown kind).
+// Folder is the assets folder that holds the pictures of a kind ("" for a kind with no pictures, or an unknown kind).
 func Folder(k Kind) string { return kindInfo[k].Folder }
 
 // KindOfFolder is the other way round.
 func KindOfFolder(folder string) (Kind, bool) {
 	for k, i := range kindInfo {
-		if i.Folder == folder {
+		if i.Folder != "" && i.Folder == folder {
 			return k, true
 		}
 	}
@@ -236,7 +284,7 @@ func checkItem(it Item, add func(string, ...any)) {
 	}
 	for _, src := range it.Sources {
 		switch src {
-		case Shop, Gacha, Event, Stream:
+		case Shop, Gacha, Event, Stream, Reward:
 		case Starter:
 			if it.Kind == Galih {
 				add("a Galih is never a starter item (the first Galih is a free choice among the live ones)")
@@ -249,7 +297,7 @@ func checkItem(it Item, add func(string, ...any)) {
 		add("a special item comes only from events and the stream")
 	}
 	if it.Status != Retired && len(it.Sources) == 0 {
-		add("no source: say where players get it (starter, shop, gacha, event, stream)")
+		add("no source: say where players get it (starter, shop, gacha, event, stream, reward)")
 	}
 	if it.Status == Retired && (it.HasSource(Shop) || it.HasSource(Gacha)) {
 		add("a retired item cannot be in the shop or gacha")

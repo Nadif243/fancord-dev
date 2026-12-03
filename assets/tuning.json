@@ -1,0 +1,27 @@
+{
+  "version": 1,
+
+  "streak": { "grace_days": 4 },
+
+  "daily":  { "coins": 40,  "streak_bonus_per_day": 4, "streak_bonus_max": 40, "food": "food_berry", "food_count": 1 },
+  "weekly": { "coins": 200, "food": "food_berry", "food_count": 3 },
+
+  "foods": { "food_berry": 10, "food_fish_cake": 25 },
+
+  "care": {
+    "rounds": [ { "coins": 10, "bond_percent": 100 }, { "coins": 2, "bond_percent": 25 } ],
+    "water_bond": 2,
+    "water_only_days_before_decay": 7,
+    "water_decay": 3
+  },
+
+  "bond": { "need_base": 20, "need_step": 10, "max_level": 50 },
+
+  "training": {
+    "stat_limit": 100,
+    "cap_base": 5,
+    "cap_per_bond_level": 2,
+    "instant": { "gain": 1, "per_day": 3, "coins": 3 },
+    "heavy":   { "gain": 2, "hours": 6, "coins": 8 }
+  }
+}

@@ -7,8 +7,8 @@ package assets
 
 import "embed"
 
-// FS has the palette (palette.txt), the item list (catalog.json) and one folder per kind of picture.
+// FS has the palette (palette.txt), the item list (catalog.json), the numbers of the game (tuning.json) and one folder per kind of picture.
 // The file name of a picture, without ".png", is the item's ID.
 //
-//go:embed palette.txt catalog.json galih floor_styles wall_styles furniture
+//go:embed palette.txt catalog.json tuning.json galih floor_styles wall_styles furniture
 var FS embed.FS

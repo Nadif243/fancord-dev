@@ -170,7 +170,7 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("game saves ready", "path", cfg.GameDir)
 	studio := room.NewStudio(art.Library)
-	galih := game.New(art.Catalog, saveStore, studio, log, time.Now)
+	galih := game.New(art.Catalog, art.Tuning, saveStore, studio, log, time.Now)
 
 	// Reading what people type needs the Message Content intent, which must also be switched on in the Developer Portal (Bot -> Privileged Gateway Intents).
 	// Asking for it without that switch makes Discord refuse the connection, so it is asked for only when a fan channel is set at start. A channel set later by /setup then needs one restart.

@@ -1,5 +1,7 @@
 // Package game holds the rules of the Galih game. It knows nothing about Discord: a command hands it a user ID and gets values back,
 // which keeps the rules easy to test and the command handlers thin.
+//
+// Starting to play is in this file; the daily loop is in daily.go, care.go and train.go, and the rest of what a player sees in status.go.
 package game
 
 import (
@@ -12,6 +14,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/catalog"
 	"github.com/Nadif243/fancord-bot/internal/player"
 	"github.com/Nadif243/fancord-bot/internal/room"
+	"github.com/Nadif243/fancord-bot/internal/tuning"
 )
 
 // Saver is what the game needs from the save files. *saves.Store satisfies it.
@@ -31,6 +34,7 @@ var ErrUnknownVariant = errors.New("not a Galih that can be chosen")
 // Service is the game.
 type Service struct {
 	cat   *catalog.Catalog
+	tune  *tuning.Tuning
 	saves Saver
 	paint Painter
 	log   *slog.Logger
@@ -38,12 +42,12 @@ type Service struct {
 	pick  func(n int) int // a random number in 0..n-1; a test replaces it
 }
 
-// New makes the service. now is the clock (tests pass their own); a nil log is allowed and logs nothing.
-func New(cat *catalog.Catalog, saves Saver, paint Painter, log *slog.Logger, now func() time.Time) *Service {
+// New makes the service. tune holds the numbers of the game. now is the clock (tests pass their own); a nil log is allowed and logs nothing.
+func New(cat *catalog.Catalog, tune *tuning.Tuning, saves Saver, paint Painter, log *slog.Logger, now func() time.Time) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{cat: cat, saves: saves, paint: paint, log: log, now: now, pick: rand.IntN}
+	return &Service{cat: cat, tune: tune, saves: saves, paint: paint, log: log, now: now, pick: rand.IntN}
 }
 
 // Choice is one Galih a new player can choose.

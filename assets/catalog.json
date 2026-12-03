@@ -18,6 +18,9 @@
     { "id": "furniture_food_bowl",       "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["starter", "shop"] },
     { "id": "furniture_low_table",       "kind": "furniture", "footprint": { "w": 2, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop", "gacha"] },
     { "id": "furniture_drawer",          "kind": "furniture", "footprint": { "w": 2, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop"] },
-    { "id": "furniture_climbing_post",   "kind": "furniture", "footprint": { "w": 2, "d": 2 }, "rarity": "rare",   "status": "live", "sources": ["gacha"] }
+    { "id": "furniture_climbing_post",   "kind": "furniture", "footprint": { "w": 2, "d": 2 }, "rarity": "rare",   "status": "live", "sources": ["gacha"] },
+
+    { "id": "food_berry",     "kind": "food", "rarity": "common", "status": "live", "sources": ["reward", "shop"] },
+    { "id": "food_fish_cake", "kind": "food", "rarity": "common", "status": "live", "sources": ["shop"] }
   ]
 }

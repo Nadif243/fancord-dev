@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nadif243/fancord-bot/internal/catalog"
 	"github.com/Nadif243/fancord-bot/internal/room"
+	"github.com/Nadif243/fancord-bot/internal/tuning"
 )
 
 // Report is what the check found. An error must be fixed; a warning is only something to know.
@@ -30,6 +31,7 @@ type Bundle struct {
 	Palette *room.Palette
 	Library *room.Library
 	Catalog *catalog.Catalog
+	Tuning  *tuning.Tuning
 }
 
 // Options change how strict the check is.
@@ -49,14 +51,19 @@ func Load(fsys fs.FS, opt Options) (*Bundle, Report) {
 	if err != nil {
 		rep.Errors = append(rep.Errors, flatten(err)...)
 	}
-	if lib == nil || cat == nil {
-		return nil, rep // nothing to cross-check without both
+	tn, err := loadTuning(fsys)
+	if err != nil {
+		rep.Errors = append(rep.Errors, flatten(err)...)
+	}
+	if lib == nil || cat == nil || tn == nil {
+		return nil, rep // nothing to cross-check without all three
 	}
 	crossCheck(lib, cat, opt, &rep)
+	checkTuning(tn, cat, &rep)
 	if !rep.OK() {
 		return nil, rep
 	}
-	return &Bundle{Palette: lib.Palette(), Library: lib, Catalog: cat}, rep
+	return &Bundle{Palette: lib.Palette(), Library: lib, Catalog: cat, Tuning: tn}, rep
 }
 
 func loadCatalog(fsys fs.FS) (*catalog.Catalog, error) {
@@ -66,6 +73,35 @@ func loadCatalog(fsys fs.FS) (*catalog.Catalog, error) {
 	}
 	defer f.Close()
 	return catalog.Parse(f)
+}
+
+func loadTuning(fsys fs.FS) (*tuning.Tuning, error) {
+	f, err := fsys.Open("tuning.json")
+	if err != nil {
+		return nil, fmt.Errorf("tuning.json: %w", err)
+	}
+	defer f.Close()
+	return tuning.Parse(f)
+}
+
+// checkTuning compares the numbers file with the catalog: every food the numbers know must be a live food in the catalog, and every live food must have its bond points.
+func checkTuning(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
+	for id := range tn.Foods {
+		it, ok := cat.Get(id)
+		switch {
+		case !ok:
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: food %q is not in catalog.json", id))
+		case it.Kind != catalog.Food:
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: %q is a %s in the catalog, not a food", id, it.Kind))
+		case it.Status != catalog.Live:
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: food %q is %s in the catalog; players cannot be given it", id, it.Status))
+		}
+	}
+	for _, it := range cat.Live(catalog.Food) {
+		if _, ok := tn.Foods[it.ID]; !ok {
+			rep.Errors = append(rep.Errors, fmt.Sprintf("%s: a live food with no bond points; add it under \"foods\" in tuning.json", it.ID))
+		}
+	}
 }
 
 // crossCheck compares the pictures with the catalog.
@@ -91,8 +127,8 @@ func crossCheck(lib *room.Library, cat *catalog.Catalog, opt Options, rep *Repor
 
 	// 2. Every catalog item has a picture, or is allowed not to have one yet.
 	for _, it := range cat.Items() {
-		if hasPicture[it.ID] {
-			continue
+		if hasPicture[it.ID] || catalog.Folder(it.Kind) == "" {
+			continue // (a kind with no pictures, such as food, has nothing to check)
 		}
 		line := fmt.Sprintf("%s: no picture yet in %s/", it.ID, catalog.Folder(it.Kind))
 		switch {

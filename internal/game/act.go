@@ -10,6 +10,17 @@ import (
 // ErrNotStarted means the player has not started the game yet (they have no save).
 var ErrNotStarted = errors.New("the player has not started yet")
 
+// ErrNoSuchGalih means the player has no Galih in the slot they named. It always comes together with ErrBadInput.
+var ErrNoSuchGalih = errors.New("the player has no Galih in that slot")
+
+// nameOf is the display name of a catalog item, or its ID when the catalog does not know it.
+func (s *Service) nameOf(id string) string {
+	if it, ok := s.cat.Get(id); ok {
+		return it.Title()
+	}
+	return id
+}
+
 // ErrBadInput means a command was given something that cannot be right (a Galih slot or stat that does not exist). The command's own menus never allow it.
 var ErrBadInput = errors.New("not something the game understands")
 

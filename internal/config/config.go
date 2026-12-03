@@ -142,6 +142,7 @@ type Config struct {
 	RodokFile      string // how many times each person has used /rodok on each other person
 	GlazeFile      string // the same for /glaze
 	SettingsFile   string // what /setup saved; it beats .env for channels and roles
+	GameDevClock   bool   // GAME_DEV_CLOCK: offers /devclock so staff can move the game clock forward; for the test bot only
 	GameDir        string // the Galih game's folder: one save file per player, and the daily backups
 	Token          string
 	AppID          string
@@ -243,6 +244,19 @@ func (l *loader) number(key string, def, min int, what string) int {
 	return def
 }
 
+// flag reads an on/off setting: true/false, yes/no, on/off or 1/0 (any case). Empty or missing is off.
+func (l *loader) flag(key string) bool {
+	switch v := strings.ToLower(l.get(key)); v {
+	case "", "false", "no", "off", "0":
+		return false
+	case "true", "yes", "on", "1":
+		return true
+	default:
+		l.problem(key + " must be true or false, got " + quote(l.get(key)))
+		return false
+	}
+}
+
 // youtubeID reads an optional YouTube channel ID.
 func (l *loader) youtubeID(key string) string {
 	v := l.get(key)
@@ -332,6 +346,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.RodokFile = l.path("RODOK_FILE", defaultRodokFile)
 	c.GlazeFile = l.path("GLAZE_FILE", defaultGlazeFile)
 	c.GameDir = l.path("GAME_DIR", defaultGameDir)
+	c.GameDevClock = l.flag("GAME_DEV_CLOCK")
 	c.HistoryFile = l.path("HISTORY_FILE", defaultHistoryFile)
 	c.DataFile = l.path("DATA_FILE", defaultDataFile)
 

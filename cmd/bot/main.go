@@ -170,7 +170,15 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("game saves ready", "path", cfg.GameDir)
 	studio := room.NewStudio(art.Library)
-	galih := game.New(art.Catalog, art.Tuning, saveStore, studio, log, time.Now)
+	// The staff clock exists only when GAME_DEV_CLOCK is on. The Deps field stays a true nil otherwise, so /devclock is not offered.
+	gameNow := time.Now
+	var staffClock discord.GameClock
+	if cfg.GameDevClock {
+		clock := game.NewClock(time.Now)
+		gameNow, staffClock = clock.Now, clock
+		log.Warn("GAME_DEV_CLOCK is on: /devclock can move the game's time for every player; use it only on the test bot")
+	}
+	galih := game.New(art.Catalog, art.Tuning, saveStore, studio, log, gameNow)
 
 	// Reading what people type needs the Message Content intent, which must also be switched on in the Developer Portal (Bot -> Privileged Gateway Intents).
 	// Asking for it without that switch makes Discord refuse the connection, so it is asked for only when a fan channel is set at start. A channel set later by /setup then needs one restart.
@@ -186,6 +194,7 @@ func run(log *slog.Logger) error {
 		Roles:                rolepanel.New(panelFile, panel, panel),
 		Room:                 studio,
 		Game:                 galih,
+		GameClock:            staffClock,
 		GameChannel:          live.Getter(settings.Game),
 		DevChannel:           live.Getter(settings.Staff),
 		LinkChannel:          live.Getter(settings.Fans),

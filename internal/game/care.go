@@ -11,8 +11,10 @@ import (
 type CareOne struct {
 	Slot         int    // 0 for the first Galih
 	Variant      string // the Galih's catalog ID
-	Food         string // the food it ate; empty means it only had water
-	Points       int    // bond progress it gained
+	GalihName    string
+	Food         string // the food it ate (item ID); empty means it only had water
+	FoodName     string
+	Points       int // bond progress it gained
 	LevelsGained int
 	Decayed      int // bond progress lost to a long run of water only
 	Level        int // bond level after
@@ -69,11 +71,11 @@ func (s *Service) Care(userID string) (CareResult, error) {
 
 		for i := range p.Galih {
 			g := &p.Galih[i]
-			one := CareOne{Slot: i, Variant: g.Variant}
+			one := CareOne{Slot: i, Variant: g.Variant, GalihName: s.nameOf(g.Variant)}
 			points := s.tune.Care.WaterBond
 			if food, ok := s.tune.BestFood(p.Inventory); ok {
 				points = s.tune.Foods[food]
-				one.Food = food
+				one.Food, one.FoodName = food, s.nameOf(food)
 				if p.Inventory[food]--; p.Inventory[food] == 0 {
 					delete(p.Inventory, food) // the record never holds an item with a count of 0
 				}

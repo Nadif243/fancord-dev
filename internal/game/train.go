@@ -22,25 +22,27 @@ const (
 
 // TrainResult is the answer to a training request.
 type TrainResult struct {
-	Outcome TrainOutcome
-	Slot    int
-	Stat    string
-	Gained  int       // points added now (Trained)
-	Value   int       // the stat's trained points after
-	Cap     int       // the most trained points this stat may have at the Galih's bond level
-	Coins   int       // coins given now
-	Until   time.Time // when a heavy training finishes (HeavyStarted, Busy)
-	Left    int       // instant trainings left today
-	Settled []TrainDone
-	Player  player.Player
+	Outcome   TrainOutcome
+	Slot      int
+	GalihName string
+	Stat      string
+	Gained    int       // points added now (Trained)
+	Value     int       // the stat's trained points after
+	Cap       int       // the most trained points this stat may have at the Galih's bond level
+	Coins     int       // coins given now
+	Until     time.Time // when a heavy training finishes (HeavyStarted, Busy)
+	Left      int       // instant trainings left today
+	Settled   []TrainDone
+	Player    player.Player
 }
 
 // TrainDone is a heavy training that finished and was collected.
 type TrainDone struct {
-	Slot   int
-	Stat   string
-	Gained int // may be less than the training promised when the stat reached its cap meanwhile
-	Coins  int
+	Slot      int
+	GalihName string
+	Stat      string
+	Gained    int // may be less than the training promised when the stat reached its cap meanwhile
+	Coins     int
 }
 
 // settle collects every heavy training that has finished by `now`: the points are added (up to the cap), the coins paid, the training cleared.
@@ -55,7 +57,7 @@ func (s *Service) settle(p *player.Player, now time.Time) []TrainDone {
 		gained := s.addTrained(g, g.Training.Stat, g.Training.Gain)
 		coins := s.tune.Train.Heavy.Coins
 		p.Coins += coins
-		done = append(done, TrainDone{Slot: i, Stat: g.Training.Stat, Gained: gained, Coins: coins})
+		done = append(done, TrainDone{Slot: i, GalihName: s.nameOf(g.Variant), Stat: g.Training.Stat, Gained: gained, Coins: coins})
 		g.Training = nil
 	}
 	return done
@@ -81,13 +83,13 @@ func (s *Service) Train(userID string, slot int, stat string, heavy bool) (Train
 	}
 	settled, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if slot < 0 || slot >= len(p.Galih) {
-			return false, fmt.Errorf("%w: Galih slot %d (the player has %d)", ErrBadInput, slot+1, len(p.Galih))
+			return false, fmt.Errorf("%w: %w: slot %d (the player has %d)", ErrBadInput, ErrNoSuchGalih, slot+1, len(p.Galih))
 		}
 		resetDay(p, wib.Day(now))
 		g := &p.Galih[slot]
 		cur, _ := g.Trained.Get(stat)
 		capNow := s.tune.StatCap(g.Bond.Level)
-		res = TrainResult{Slot: slot, Stat: stat, Value: cur, Cap: capNow, Left: max(0, s.tune.Train.Instant.PerDay-p.Today.Train)}
+		res = TrainResult{Slot: slot, GalihName: s.nameOf(g.Variant), Stat: stat, Value: cur, Cap: capNow, Left: max(0, s.tune.Train.Instant.PerDay-p.Today.Train)}
 
 		switch {
 		case g.Training != nil:

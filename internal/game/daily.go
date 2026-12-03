@@ -10,11 +10,12 @@ import (
 
 // DailyResult is the answer to claiming the daily reward.
 type DailyResult struct {
-	Claimed    bool // false: it was already claimed today, and nothing changed
-	Streak     int  // the streak after this claim (or the current one when not claimed)
-	StreakLost bool // the streak had run out and starts again from 1
-	Coins      int  // coins given, streak bonus included
-	Food       string
+	Claimed    bool   // false: it was already claimed today, and nothing changed
+	Streak     int    // the streak after this claim (or the current one when not claimed)
+	StreakLost bool   // the streak had run out and starts again from 1
+	Coins      int    // coins given, streak bonus included
+	Food       string // the item ID of the food given (empty: none)
+	FoodName   string
 	FoodCount  int
 	Settled    []TrainDone
 	Player     player.Player
@@ -25,6 +26,7 @@ type WeeklyResult struct {
 	Claimed   bool // false: already claimed this week
 	Coins     int
 	Food      string
+	FoodName  string
 	FoodCount int
 	Settled   []TrainDone
 	Player    player.Player
@@ -82,7 +84,7 @@ func (s *Service) Daily(userID string) (DailyResult, error) {
 		if d.Food != "" {
 			p.Inventory[d.Food] += d.FoodCount
 		}
-		res = DailyResult{Claimed: true, Streak: count, StreakLost: lost, Coins: d.Coins + bonus, Food: d.Food, FoodCount: d.FoodCount}
+		res = DailyResult{Claimed: true, Streak: count, StreakLost: lost, Coins: d.Coins + bonus, Food: d.Food, FoodName: s.nameOf(d.Food), FoodCount: d.FoodCount}
 		return true, nil
 	})
 	if err != nil {
@@ -106,7 +108,7 @@ func (s *Service) Weekly(userID string) (WeeklyResult, error) {
 		if w.Food != "" {
 			p.Inventory[w.Food] += w.FoodCount
 		}
-		res = WeeklyResult{Claimed: true, Coins: w.Coins, Food: w.Food, FoodCount: w.FoodCount}
+		res = WeeklyResult{Claimed: true, Coins: w.Coins, Food: w.Food, FoodName: s.nameOf(w.Food), FoodCount: w.FoodCount}
 		return true, nil
 	})
 	if err != nil {

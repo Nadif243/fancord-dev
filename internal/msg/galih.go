@@ -1,0 +1,361 @@
+package msg
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Nadif243/fancord-bot/internal/wib"
+)
+
+// The texts of the Galih game's daily loop (Indonesian). The numbers in them come from the game; the wording is a working draft.
+// The views below are plain copies of what the game returns, so this package knows nothing about the game itself.
+
+const (
+	GalihStatusDescription     = "Lihat koin, Galih, dan hadiah yang bisa diambil"
+	GalihDailyDescription      = "Ambil hadiah harian (ganti hari pukul 00.00 WIB)"
+	GalihWeeklyDescription     = "Ambil hadiah mingguan (ganti pekan Senin pukul 00.00 WIB)"
+	GalihCareDescription       = "Beri makan semua Galih-mu"
+	GalihTrainDescription      = "Latih salah satu kemampuan Galih"
+	GalihTrainStatDescription  = "Kemampuan yang dilatih"
+	GalihTrainHeavyDescription = "Latihan berat: butuh beberapa jam, hasilnya lebih besar"
+	GalihTrainSlotDescription  = "Galih yang dilatih (1 sampai 3); kosong = Galih pertama"
+	GalihNotStarted            = "Kamu belum mulai bermain. Pakai /galih start dulu."
+	GalihBadInput              = "Pilihan itu tidak dikenal. Pilih salah satu dari daftar."
+	galihFoodGone              = "Makananmu habis, jadi Galih hanya minum air. Ambil hadiah harian atau mingguan untuk dapat makanan lagi."
+	GalihDailyAlreadyTail      = "Kembali lagi setelah pukul 00.00 WIB."
+	GalihWeeklyAlreadyTail     = "Pekan baru mulai Senin pukul 00.00 WIB."
+	GalihCareAllUsed           = "Perawatan hari ini sudah habis. Coba lagi setelah pukul 00.00 WIB."
+	GalihTrainLimit            = "Latihan instan hari ini sudah habis. Coba lagi setelah pukul 00.00 WIB, atau mulai latihan berat (heavy)."
+	DevClockDescription        = "Atur waktu game untuk uji coba (khusus dev)"
+	DevClockForwardDescription = "Majukan waktu game"
+	DevClockDaysDescription    = "Berapa hari"
+	DevClockHoursDescription   = "Berapa jam"
+	DevClockResetDescription   = "Kembalikan waktu game ke waktu asli"
+	DevClockShowDescription    = "Lihat waktu game sekarang"
+	DevClockNeedAmount         = "Isi days atau hours (atau keduanya)."
+	DevClockBadForward         = "Waktu game hanya bisa dimajukan 1 menit sampai 400 hari sekali jalan, dan paling banyak 400 hari dari jam asli."
+	DevClockResetDone          = "Waktu game kembali ke waktu asli. Pemain yang sudah mengambil hadiah pada hari yang dimajukan harus menunggu sampai tanggal asli menyusul."
+	devClockWarning            = "Ini waktu game untuk semua pemain; pakai hanya di bot uji coba."
+)
+
+// StatLabel is the name of a stat as players see it.
+func StatLabel(stat string) string {
+	switch stat {
+	case "health":
+		return "HP"
+	case "power":
+		return "POW"
+	case "guard":
+		return "DEF"
+	case "speed":
+		return "SPD"
+	}
+	return stat
+}
+
+// GalihNoSuchGalih is the answer to a Galih slot the player does not have.
+func GalihNoSuchGalih(slot int) string { return fmt.Sprintf("Kamu belum punya Galih ke-%d.", slot) }
+
+// Collected is a heavy training that finished and was collected when the player opened the game.
+type Collected struct {
+	Galih  string
+	Stat   string
+	Gained int
+	Coins  int
+}
+
+// collected is the lines about finished heavy trainings, with a blank line after them, or "" when there are none.
+func collected(list []Collected) string {
+	var b strings.Builder
+	for _, c := range list {
+		b.WriteString("Latihan berat selesai: **" + escape(c.Galih) + "**, " + StatLabel(c.Stat))
+		if c.Gained > 0 {
+			fmt.Fprintf(&b, " +%d", c.Gained)
+		} else {
+			b.WriteString(" sudah di batas, tidak ada tambahan")
+		}
+		fmt.Fprintf(&b, ". +%d koin.\n", c.Coins)
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// discordStamp is a Discord time that shows in each reader's own timezone: "dalam 3 jam" and the clock time.
+func discordStamp(t time.Time) string { return fmt.Sprintf("<t:%d:R> (<t:%d:t>)", t.Unix(), t.Unix()) }
+
+// ---- status ----
+
+type StatusStat struct {
+	Label         string
+	Base, Trained int
+}
+
+type StatusGalih struct {
+	Slot            int // from 0
+	Name            string
+	Level, Progress int
+	Need            int // 0 at the top level
+	Stats           []StatusStat
+	Cap             int
+	Training        string    // the stat being trained heavily; empty when none
+	Until           time.Time // when that training ends
+}
+
+type StatusFood struct {
+	Name  string
+	Count int
+}
+
+type Status struct {
+	Coins, Fragments int
+	Streak           int
+	DailyReady       bool
+	WeeklyReady      bool
+	CareLeft         int
+	TrainLeft        int
+	Galih            []StatusGalih
+	Foods            []StatusFood
+}
+
+func ready(b bool) string {
+	if b {
+		return "siap diambil"
+	}
+	return "sudah diambil"
+}
+
+// GalihStatus is the private status screen.
+func GalihStatus(st Status, done []Collected) string {
+	var b strings.Builder
+	b.WriteString(collected(done))
+	b.WriteString("**Status Galih**\n")
+	fmt.Fprintf(&b, "Koin: %d · Fragmen: %d\n", st.Coins, st.Fragments)
+	if st.Streak > 0 {
+		fmt.Fprintf(&b, "Streak: %d hari\n", st.Streak)
+	} else {
+		b.WriteString("Streak: belum ada\n")
+	}
+	fmt.Fprintf(&b, "Hadiah harian: %s · Hadiah mingguan: %s\n", ready(st.DailyReady), ready(st.WeeklyReady))
+	fmt.Fprintf(&b, "Perawatan tersisa: %dx · Latihan instan tersisa: %dx\n", st.CareLeft, st.TrainLeft)
+	for _, g := range st.Galih {
+		b.WriteString("\n")
+		fmt.Fprintf(&b, "**%d. %s** · ikatan %s\n", g.Slot+1, escape(g.Name), bondText(g.Level, g.Progress, g.Need))
+		parts := make([]string, 0, len(g.Stats))
+		for _, s := range g.Stats {
+			p := fmt.Sprintf("%s %d", s.Label, s.Base+s.Trained)
+			if s.Trained > 0 {
+				p += fmt.Sprintf(" (+%d)", s.Trained)
+			}
+			parts = append(parts, p)
+		}
+		b.WriteString(strings.Join(parts, " · ") + "\n")
+		fmt.Fprintf(&b, "Batas latihan tiap kemampuan: +%d\n", g.Cap)
+		if g.Training != "" {
+			fmt.Fprintf(&b, "Latihan berat: **%s**, selesai %s\n", g.Training, discordStamp(g.Until))
+		}
+	}
+	b.WriteString("\n")
+	if len(st.Foods) == 0 {
+		b.WriteString("**Makanan:** belum punya")
+	} else {
+		items := make([]string, 0, len(st.Foods))
+		for _, f := range st.Foods {
+			items = append(items, fmt.Sprintf("%d× %s", f.Count, escape(f.Name)))
+		}
+		b.WriteString("**Makanan:** " + strings.Join(items, ", "))
+	}
+	return b.String()
+}
+
+// bondText is "Lv 3 (12/50)", or "Lv 50 (maks)" at the top.
+func bondText(level, progress, need int) string {
+	if need == 0 {
+		return fmt.Sprintf("Lv %d (maks)", level)
+	}
+	return fmt.Sprintf("Lv %d (%d/%d)", level, progress, need)
+}
+
+// ---- daily and weekly ----
+
+type Reward struct {
+	Claimed    bool
+	Streak     int // daily only
+	StreakLost bool
+	Coins      int
+	FoodName   string
+	FoodCount  int
+}
+
+func rewardText(r Reward) string {
+	s := fmt.Sprintf("+%d koin", r.Coins)
+	if r.FoodName != "" && r.FoodCount > 0 {
+		s += fmt.Sprintf(", +%d %s", r.FoodCount, escape(r.FoodName))
+	}
+	return s
+}
+
+// GalihDaily is the answer to the daily reward: public when claimed, private when it was already taken.
+func GalihDaily(r Reward, done []Collected) string {
+	if !r.Claimed {
+		s := "Hadiah harian hari ini sudah kamu ambil."
+		if r.Streak > 0 {
+			s += fmt.Sprintf(" Streak: %d hari.", r.Streak)
+		}
+		return collected(done) + s + " " + GalihDailyAlreadyTail
+	}
+	s := "Hadiah harian diambil! " + rewardText(r) + fmt.Sprintf(". Streak: %d hari.", r.Streak)
+	if r.StreakLost {
+		s += " Streak sebelumnya putus, jadi mulai lagi dari 1."
+	}
+	return collected(done) + s
+}
+
+// GalihWeekly is the answer to the weekly reward.
+func GalihWeekly(r Reward, done []Collected) string {
+	if !r.Claimed {
+		return collected(done) + "Hadiah mingguan minggu ini sudah kamu ambil. " + GalihWeeklyAlreadyTail
+	}
+	return collected(done) + "Hadiah mingguan diambil! " + rewardText(r) + "."
+}
+
+// ---- care ----
+
+type CareOne struct {
+	Galih        string
+	Food         string // empty: only water
+	Points       int
+	LevelsGained int
+	Decayed      int
+	Level        int
+	Progress     int
+	Need         int
+}
+
+type Care struct {
+	Done       bool
+	Round      int
+	RoundsLeft int
+	Coins      int
+	Galih      []CareOne
+}
+
+// GalihCare is the answer to "care": public when done, private when the day's rounds are used up.
+func GalihCare(c Care, done []Collected) string {
+	if !c.Done {
+		return collected(done) + GalihCareAllUsed
+	}
+	var b strings.Builder
+	b.WriteString(collected(done))
+	fmt.Fprintf(&b, "**Perawatan ke-%d**: +%d koin. Sisa hari ini: %dx.\n", c.Round, c.Coins, c.RoundsLeft)
+	water := false
+	for _, g := range c.Galih {
+		if g.Food == "" {
+			water = true
+			fmt.Fprintf(&b, "• **%s** hanya minum air", escape(g.Galih))
+		} else {
+			fmt.Fprintf(&b, "• **%s** makan %s", escape(g.Galih), escape(g.Food))
+		}
+		fmt.Fprintf(&b, " (+%d ikatan) · %s", g.Points, bondText(g.Level, g.Progress, g.Need))
+		if g.LevelsGained > 0 {
+			b.WriteString(" · naik level!")
+		}
+		if g.Decayed > 0 {
+			fmt.Fprintf(&b, " · -%d ikatan karena terlalu lama hanya minum air", g.Decayed)
+		}
+		b.WriteString("\n")
+	}
+	if water {
+		b.WriteString(galihFoodGone)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// ---- train ----
+
+// TrainKind says what happened to a training request.
+type TrainKind int
+
+const (
+	TrainTrained TrainKind = iota
+	TrainHeavyStarted
+	TrainBusy
+	TrainAtCap
+	TrainLimit
+)
+
+type Train struct {
+	Kind   TrainKind
+	Galih  string
+	Stat   string
+	Gained int
+	Value  int
+	Cap    int
+	Coins  int
+	Until  time.Time
+	Left   int
+}
+
+// GalihTrain is the answer to a training request. Only a training that happened is public.
+func GalihTrain(t Train, done []Collected) string {
+	stat := StatLabel(t.Stat)
+	name := "**" + escape(t.Galih) + "**"
+	var s string
+	switch t.Kind {
+	case TrainTrained:
+		s = fmt.Sprintf("%s berlatih **%s**: +%d (sekarang %d dari batas %d). +%d koin. Latihan instan tersisa hari ini: %dx.", name, stat, t.Gained, t.Value, t.Cap, t.Coins, t.Left)
+	case TrainHeavyStarted:
+		s = fmt.Sprintf("%s mulai latihan berat **%s**, selesai %s. Hasilnya kamu terima otomatis saat membuka game lagi (misalnya lewat /galih status).", name, stat, discordStamp(t.Until))
+	case TrainBusy:
+		s = fmt.Sprintf("%s masih menjalani latihan berat, selesai %s. Tunggu sampai selesai dulu.", name, discordStamp(t.Until))
+	case TrainAtCap:
+		s = fmt.Sprintf("%s sudah di batas latihan untuk **%s** (%d dari %d). Naikkan ikatannya lewat /galih care supaya batasnya naik.", name, stat, t.Value, t.Cap)
+	case TrainLimit:
+		s = GalihTrainLimit
+	}
+	return collected(done) + s
+}
+
+// ---- staff clock ----
+
+// loopDuration writes a length of time in days, hours and minutes ("1 hari 2 jam"); zero is "0 menit".
+func loopDuration(d time.Duration) string {
+	m := int(d / time.Minute)
+	var parts []string
+	if days := m / (24 * 60); days > 0 {
+		parts = append(parts, fmt.Sprintf("%d hari", days))
+	}
+	if h := m / 60 % 24; h > 0 {
+		parts = append(parts, fmt.Sprintf("%d jam", h))
+	}
+	if mm := m % 60; mm > 0 {
+		parts = append(parts, fmt.Sprintf("%d menit", mm))
+	}
+	if len(parts) == 0 {
+		return "0 menit"
+	}
+	return strings.Join(parts, " ")
+}
+
+var weekdays = [...]string{"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"}
+
+// gameTime is a moment in WIB, such as "Sen 2026-12-07 10:00 WIB".
+func gameTime(t time.Time) string {
+	t = t.In(wib.Zone)
+	return weekdays[t.Weekday()] + " " + t.Format("2006-01-02 15:04") + " WIB"
+}
+
+// DevClockNow answers /devclock show.
+func DevClockNow(now time.Time, offset time.Duration) string {
+	if offset == 0 {
+		return "Jam game: **" + gameTime(now) + "** (sama dengan jam asli)."
+	}
+	return "Jam game: **" + gameTime(now) + "** (maju " + loopDuration(offset) + " dari jam asli). " + devClockWarning
+}
+
+// DevClockMoved answers /devclock forward.
+func DevClockMoved(by time.Duration, now time.Time) string {
+	return "Jam game maju " + loopDuration(by) + ". Sekarang: **" + gameTime(now) + "**. " + devClockWarning
+}

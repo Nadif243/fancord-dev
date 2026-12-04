@@ -16,7 +16,7 @@ import (
 
 // publicRoomAnswers lists which /room commands answer in front of everybody. Looking at a room is for showing off; decorating is the player's own business and stays private.
 // To change who sees what, change this one list.
-var publicRoomAnswers = map[string]bool{"view": true}
+var publicRoomAnswers = map[string]bool{"view": true, "house": true}
 
 // addRoom registers /room, the commands for looking at rooms and decorating them.
 func (r *Router) addRoom() {
@@ -39,6 +39,9 @@ func (r *Router) addRoom() {
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: msg.RoomViewUserOption},
 				roomNumber(),
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionBoolean, Name: "grid", Description: msg.RoomViewGridOption},
+			),
+			sub("house", msg.RoomHouseDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: msg.RoomViewUserOption},
 			),
 			sub("place", msg.RoomPlaceDescription,
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "item", Description: msg.RoomItemOption, Required: true, Autocomplete: true},
@@ -76,32 +79,36 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		shown := msg.RoomShown{
-			Owner: look.Owner, Mine: look.Mine, Room: look.Room, Rooms: look.Rooms, Floor: look.FloorName, Wall: look.WallName,
-			FreeTiles: look.FreeTiles, Grid: optBool(args, "grid"),
+		grid := optBool(args, "grid")
+		return roomSay(s, i, sub, true, roomViewText(look, grid), look.Picture, roomButtons(look.Owner, look.Room, look.Rooms, grid))
+	case "house":
+		owner := user
+		if o := optUser(args, "user"); o != "" {
+			owner = o
 		}
-		for _, p := range look.Items {
-			shown.Pieces = append(shown.Pieces, msg.RoomPiece{Name: p.Name, X: p.X, Y: p.Y, W: p.W, D: p.D})
+		h, err := g.House(user, owner)
+		if err != nil {
+			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, true, msg.RoomView(shown, collectedText(look.Settled)), look.Picture)
+		return roomSay(s, i, sub, true, msg.RoomHouse(h.Owner, h.Rooms, player.MaxRooms, collectedText(h.Settled)), h.Picture, roomButtons(h.Owner, onHouse, h.Rooms, false))
 	case "place":
 		res, err := g.Place(user, room, optValue(args, "item"), intArg(args, "x"), intArg(args, "y"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomPlaced(res.ItemName, res.X, res.Y, res.Room, collectedText(res.Settled)), res.Picture)
+		return roomSay(s, i, sub, res.Changed, msg.RoomPlaced(res.ItemName, res.X, res.Y, res.Room, collectedText(res.Settled)), res.Picture, nil)
 	case "move":
 		res, err := g.Move(user, room, intArg(args, "x"), intArg(args, "y"), intArg(args, "to_x"), intArg(args, "to_y"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomMoved(res.ItemName, res.X, res.Y, res.Room, res.Changed, collectedText(res.Settled)), res.Picture)
+		return roomSay(s, i, sub, res.Changed, msg.RoomMoved(res.ItemName, res.X, res.Y, res.Room, res.Changed, collectedText(res.Settled)), res.Picture, nil)
 	case "pickup":
 		res, err := g.PickUp(user, room, intArg(args, "x"), intArg(args, "y"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomPickedUp(res.ItemName, res.Room, collectedText(res.Settled)), res.Picture)
+		return roomSay(s, i, sub, res.Changed, msg.RoomPickedUp(res.ItemName, res.Room, collectedText(res.Settled)), res.Picture, nil)
 	case "floor", "wall":
 		kind := catalog.Floor
 		if sub == "wall" {
@@ -111,7 +118,7 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomStyleSet(sub == "wall", res.ItemName, res.Room, res.Changed, collectedText(res.Settled)), res.Picture)
+		return roomSay(s, i, sub, res.Changed, msg.RoomStyleSet(sub == "wall", res.ItemName, res.Room, res.Changed, collectedText(res.Settled)), res.Picture, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
@@ -151,9 +158,9 @@ func optUser(opts []*discordgo.ApplicationCommandInteractionDataOption, name str
 }
 
 // roomSay answers with the text and the picture of the room. Public only when the command is on the public list and it really did something.
-func roomSay(s *discordgo.Session, i *discordgo.InteractionCreate, command string, happened bool, text string, png []byte) error {
+func roomSay(s *discordgo.Session, i *discordgo.InteractionCreate, command string, happened bool, text string, png []byte, rows []discordgo.MessageComponent) error {
 	private := !(happened && publicRoomAnswers[command])
-	data := &discordgo.InteractionResponseData{Content: text, AllowedMentions: nobody()}
+	data := &discordgo.InteractionResponseData{Content: text, AllowedMentions: nobody(), Components: rows}
 	if private {
 		data.Flags = discordgo.MessageFlagsEphemeral
 	}
@@ -228,4 +235,155 @@ func (r *Router) roomChoices(i *discordgo.InteractionCreate) []*discordgo.Applic
 		}
 	}
 	return out
+}
+
+// roomViewText is the text under the picture of one room.
+func roomViewText(look game.RoomLook, grid bool) string {
+	shown := msg.RoomShown{
+		Owner: look.Owner, Mine: look.Mine, Room: look.Room, Rooms: look.Rooms, Floor: look.FloorName, Wall: look.WallName,
+		FreeTiles: look.FreeTiles, Grid: grid,
+	}
+	for _, p := range look.Items {
+		shown.Pieces = append(shown.Pieces, msg.RoomPiece{Name: p.Name, X: p.X, Y: p.Y, W: p.W, D: p.D})
+	}
+	return msg.RoomView(shown, collectedText(look.Settled))
+}
+
+// onHouse stands for "the whole house" where a room number is expected.
+const onHouse = -1
+
+// roomButton is what a press on a picker button asks for: one room of an owner, or the owner's whole house.
+type roomButton struct {
+	House bool
+	Owner string
+	Room  int // counted from 0; unused for the house
+	Grid  bool
+}
+
+// The picker's custom IDs: "room:v:<owner>:<room from 0>:<grid 0 or 1>" for a room and "room:h:<owner>" for the house.
+// Discord allows 100 characters; the longest of these is about 40.
+func roomButtonID(owner string, room int, grid bool) string {
+	g := "0"
+	if grid {
+		g = "1"
+	}
+	return fmt.Sprintf("room:v:%s:%d:%s", owner, room, g)
+}
+
+func houseButtonID(owner string) string { return "room:h:" + owner }
+
+// digits says whether s is 1 to max characters, all of them 0 to 9 (strconv would also accept a sign).
+func digits(s string, max int) bool {
+	if s == "" || len(s) > max {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseRoomButton undoes roomButtonID and houseButtonID. ok is false for any other component, and for one of ours that is not well formed.
+func parseRoomButton(id string) (b roomButton, ok bool) {
+	parts := strings.Split(id, ":")
+	if len(parts) < 3 || parts[0] != "room" || !digits(parts[2], 20) {
+		return roomButton{}, false
+	}
+	b.Owner = parts[2]
+	switch {
+	case parts[1] == "h" && len(parts) == 3:
+		b.House = true
+		return b, true
+	case parts[1] == "v" && len(parts) == 5 && digits(parts[3], 1) && (parts[4] == "0" || parts[4] == "1"):
+		b.Room = int(parts[3][0] - '0')
+		b.Grid = parts[4] == "1"
+		return b, b.Room < player.MaxRooms
+	}
+	return roomButton{}, false
+}
+
+// roomButtons is the picker under a room or the house: a button for each room, then one for the whole house.
+// current is the room being shown (counted from 0) or onHouse; its button is highlighted. Rooms the owner has not got are locked.
+// grid is carried along, so pressing another room keeps the coordinates on when they were asked for.
+func roomButtons(owner string, current, rooms int, grid bool) []discordgo.MessageComponent {
+	style := func(on bool) discordgo.ButtonStyle {
+		if on {
+			return discordgo.PrimaryButton
+		}
+		return discordgo.SecondaryButton
+	}
+	var row discordgo.ActionsRow
+	for n := 0; n < player.MaxRooms; n++ {
+		b := discordgo.Button{Label: fmt.Sprint(n + 1), Style: style(n == current), CustomID: roomButtonID(owner, n, grid)}
+		if n >= rooms {
+			b.Disabled = true
+			b.Emoji = &discordgo.ComponentEmoji{Name: "🔒"}
+		}
+		row.Components = append(row.Components, b)
+	}
+	row.Components = append(row.Components, discordgo.Button{
+		Label: msg.RoomButtonHouse, Style: style(current == onHouse), CustomID: houseButtonID(owner), Emoji: &discordgo.ComponentEmoji{Name: "🏠"},
+	})
+	return []discordgo.MessageComponent{row}
+}
+
+// onRoomButton handles a press on the picker. Anybody may press: it shows the same owner's other room (or the house) in place of the picture, and counts as looking.
+func (r *Router) onRoomButton(s *discordgo.Session, i *discordgo.InteractionCreate, b roomButton) {
+	log := r.log.With("button", "room", "owner", b.Owner)
+	defer recoverButton(s, i, log, msg.CommandFailed)
+	if r.deps.Game == nil {
+		_ = replyPrivate(s, i, msg.CommandFailed)
+		return
+	}
+	if ok, err := r.inGameChannel(s, i); !ok {
+		if err != nil {
+			log.Error("could not answer", "err", err)
+		}
+		return
+	}
+	viewer := userKey(i)
+	if viewer == "" {
+		_ = replyPrivate(s, i, msg.CommandFailed)
+		return
+	}
+	var (
+		text string
+		png  []byte
+		rows []discordgo.MessageComponent
+		err  error
+	)
+	if b.House {
+		var h game.HouseLook
+		if h, err = r.deps.Game.House(viewer, b.Owner); err == nil {
+			text, png, rows = msg.RoomHouse(h.Owner, h.Rooms, player.MaxRooms, collectedText(h.Settled)), h.Picture, roomButtons(h.Owner, onHouse, h.Rooms, false)
+		}
+	} else {
+		var look game.RoomLook
+		if look, err = r.deps.Game.Look(viewer, b.Owner, b.Room, b.Grid); err == nil {
+			text, png, rows = roomViewText(look, b.Grid), look.Picture, roomButtons(look.Owner, look.Room, look.Rooms, b.Grid)
+		}
+	}
+	if err != nil {
+		if e := roomFailure(s, i, viewer, "button", err); e != nil {
+			log.Error("could not look at the room", "err", e)
+		}
+		return
+	}
+	if err := roomUpdate(s, i, text, png, rows); err != nil {
+		log.Error("could not update the message", "err", err)
+	}
+}
+
+// roomUpdate replaces the text, picture and buttons of the message a button is under. The old picture is removed first, or the new one would be added beside it.
+func roomUpdate(s *discordgo.Session, i *discordgo.InteractionCreate, text string, png []byte, rows []discordgo.MessageComponent) error {
+	none := []*discordgo.MessageAttachment{}
+	data := &discordgo.InteractionResponseData{Content: text, AllowedMentions: nobody(), Components: rows, Attachments: &none}
+	if png == nil {
+		data.Content += "\n" + msg.GalihNoPicture
+	} else {
+		data.Files = []*discordgo.File{{Name: "room.png", ContentType: "image/png", Reader: bytes.NewReader(png)}}
+	}
+	return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: data})
 }

@@ -27,6 +27,7 @@ type GameService interface {
 
 	// the rooms (see rooms.go in the game package); index is the room counted from 0
 	Look(viewer, owner string, index int, withGrid bool) (game.RoomLook, error)
+	House(viewer, owner string) (game.HouseLook, error)
 	Place(userID string, index int, item string, x, y int) (game.RoomResult, error)
 	Move(userID string, index int, fromX, fromY, toX, toY int) (game.RoomResult, error)
 	PickUp(userID string, index int, x, y int) (game.RoomResult, error)

@@ -26,6 +26,8 @@ const (
 	RoomFloorDescription  = "Ganti lantai ruangan"
 	RoomWallDescription   = "Ganti dinding ruangan"
 	RoomStyleOption       = "Pilihan yang kamu punya"
+	RoomHouseDescription  = "Lihat semua ruangan sekaligus"
+	RoomButtonHouse       = "Rumah"
 	RoomNoSuchRoom        = "Ruangan itu belum ada."
 	RoomNotFurniture      = "Itu bukan furnitur."
 	RoomNotOwned          = "Kamu tidak punya furnitur itu yang masih bebas. Yang sudah ditaruh harus diambil dulu."
@@ -119,4 +121,9 @@ func RoomStyleSet(isWall bool, name string, room int, changed bool, done []Colle
 		what = "Dinding"
 	}
 	return collected(done) + fmt.Sprintf("%s %s diganti jadi **%s**.", what, inRoom(room), escape(name))
+}
+
+// RoomHouse is the text under the picture of a whole house. open is how many rooms the owner has, total how many there can be.
+func RoomHouse(owner string, open, total int, done []Collected) string {
+	return collected(done) + fmt.Sprintf("**Seluruh rumah** milik <@%s>\nRuangan yang sudah dibuka: %d dari %d. Ruangan yang gelap belum dibuka.\nPilih ruangan dengan tombol di bawah.", owner, open, total)
 }

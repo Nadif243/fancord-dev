@@ -26,6 +26,7 @@ type Saver interface {
 // Painter is what the game needs to draw a room. *room.Studio satisfies it.
 type Painter interface {
 	RenderRoom(l room.Layout, background string) ([]byte, error)
+	RenderHouse(rooms []room.Layout, background string) ([]byte, error)
 }
 
 // ErrUnknownVariant means the chosen Galih is not one a new player may choose.
@@ -138,4 +139,23 @@ func (s *Service) pictureWith(p player.Player, index int, grid bool) []byte {
 	}
 	s.log.Error("could not draw a room", "player", p.UserID, "room", index+1, "err", err)
 	return nil
+}
+
+// houseImage draws every room of a player side by side. It returns nil when it cannot be drawn, and says why in the log, like picture.
+func (s *Service) houseImage(p player.Player) []byte {
+	layouts := make([]room.Layout, 0, len(p.Rooms))
+	for i := range p.Rooms {
+		l, err := s.Layout(p, i)
+		if err != nil {
+			s.log.Error("could not draw the house", "player", p.UserID, "room", i+1, "err", err)
+			return nil
+		}
+		layouts = append(layouts, l)
+	}
+	png, err := s.paint.RenderHouse(layouts, room.BackgroundSolid)
+	if err != nil {
+		s.log.Error("could not draw the house", "player", p.UserID, "err", err)
+		return nil
+	}
+	return png
 }

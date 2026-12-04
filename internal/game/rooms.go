@@ -298,6 +298,40 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 	return look, nil
 }
 
+// HouseLook is what a player sees of somebody's whole house.
+type HouseLook struct {
+	Owner   string
+	Mine    bool
+	Rooms   int    // how many rooms the owner has; the other slots of the picture are locked
+	Picture []byte // nil when it could not be drawn
+	Settled []TrainDone
+}
+
+// House shows all rooms of `owner` in one picture to `viewer`. Like Look, anybody may look, and only looking at your own house collects finished heavy training.
+func (s *Service) House(viewer, owner string) (HouseLook, error) {
+	var (
+		p       player.Player
+		settled []TrainDone
+	)
+	if viewer == owner {
+		var err error
+		settled, p, err = s.act(owner, func(*player.Player, time.Time) (bool, error) { return false, nil })
+		if err != nil {
+			return HouseLook{}, err
+		}
+	} else {
+		got, ok, err := s.saves.Get(owner)
+		if err != nil {
+			return HouseLook{}, err
+		}
+		if !ok {
+			return HouseLook{}, ErrNoSuchPlayer
+		}
+		p = got
+	}
+	return HouseLook{Owner: owner, Mine: viewer == owner, Rooms: len(p.Rooms), Picture: s.houseImage(p), Settled: settled}, nil
+}
+
 // OwnedItem is an item the player owns, with how many copies.
 type OwnedItem struct {
 	ID    string

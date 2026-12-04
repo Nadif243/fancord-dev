@@ -409,6 +409,10 @@ func isManager(m *discordgo.Member) bool {
 // onComponent handles a press on a button under a review message.
 func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	customID := i.MessageComponentData().CustomID
+	if rb, ok := parseRoomButton(customID); ok {
+		r.onRoomButton(s, i, rb)
+		return
+	}
 	if key, choice, ok := which.ParseCustomID(customID); ok {
 		r.onWhich(s, i, key, choice)
 		return

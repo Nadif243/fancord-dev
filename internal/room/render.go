@@ -8,6 +8,14 @@ import (
 	"image/draw"
 )
 
+// WallItem is one decoration on a wall. Its picture is drawn for the left wall and must have the size DecorSize(W, D) says;
+// on the right wall the bot flips it and makes it darker, like the wall itself.
+type WallItem struct {
+	Sprite *image.NRGBA
+	Right  bool
+	DecorFootprint
+}
+
 // Item is one thing standing in the room: a piece of furniture or Galih herself.
 type Item struct {
 	Sprite *image.NRGBA // the picture; its width must be SpriteWidth(W, D)
@@ -19,6 +27,8 @@ type Scene struct {
 	Floor *image.NRGBA // one floor tile, 32x16, repeated 16 times
 	Wall  *image.NRGBA // one wall strip, 16x80, repeated 4 times on each wall (the right wall mirrored and darker)
 	Items []Item
+	// Decor hangs on the walls, behind everything else in the room.
+	Decor []WallItem
 	// Palette is used to make the right wall darker without leaving the palette.
 	Palette *Palette
 	// Background fills the canvas first. Nil means transparent, so the room sits on whatever Discord's theme is.
@@ -27,7 +37,7 @@ type Scene struct {
 
 // Render draws the room on the small 150x150 canvas. Use Enlarge before sending it.
 //
-// The order is: background, walls, floor, the bot's outline and floor edge, then the items from back to front.
+// The order is: background, walls, wall decor, floor, the bot's outline and floor edge, then the items from back to front.
 func Render(sc Scene) (*image.NRGBA, error) {
 	if err := sc.check(); err != nil {
 		return nil, err
@@ -44,6 +54,16 @@ func Render(sc Scene) (*image.NRGBA, error) {
 		y := wallTopY + 8*i
 		stamp(dst, sc.Wall, backX-16*i, y)
 		stamp(dst, right, cornerX+16*i, y)
+	}
+
+	// Wall decor sits on the walls, before the floor, so that the floor and the outline cover whatever reaches over their edge.
+	for _, it := range sc.Decor {
+		sprite := it.Sprite
+		if it.Right {
+			sprite = shadeMirror(sprite, sc.Palette)
+		}
+		x, y := decorSpot(it.DecorFootprint, it.Right)
+		stamp(dst, sprite, x, y)
 	}
 
 	// Floor. Neighbouring tiles share their edge pixels, so they are drawn back to front: the nearer tile wins.
@@ -93,6 +113,17 @@ func (sc Scene) check() error {
 		}
 		if want := SpriteWidth(it.W, it.D); it.Sprite.Bounds().Dx() != want {
 			return fmt.Errorf("item %d: a %dx%d item needs a picture %d pixels wide, got %d", n, it.W, it.D, want, it.Sprite.Bounds().Dx())
+		}
+	}
+	for n, it := range sc.Decor {
+		if !it.DecorFootprint.Valid() {
+			return fmt.Errorf("decor %d: footprint %+v does not fit on a wall of %d columns and %d rows", n, it.DecorFootprint, DecorCols, DecorRows)
+		}
+		if it.Sprite == nil {
+			return fmt.Errorf("decor %d: no picture", n)
+		}
+		if w, h := DecorSize(it.W, it.D); it.Sprite.Bounds().Dx() != w || it.Sprite.Bounds().Dy() != h {
+			return fmt.Errorf("decor %d: a %dx%d decoration needs a picture %dx%d, got %dx%d", n, it.W, it.D, w, h, it.Sprite.Bounds().Dx(), it.Sprite.Bounds().Dy())
 		}
 	}
 	return nil

@@ -98,12 +98,17 @@ func (s *Service) pieceAt(r player.Room, x, y int) (int, error) {
 	return grid[x][y] - 1, nil
 }
 
-// freeCopies is how many of an item the player owns that stand in no room.
+// freeCopies is how many of an item the player owns that stand or hang in no room.
 func freeCopies(p *player.Player, id string) int {
 	n := p.Inventory[id]
 	for _, r := range p.Rooms {
 		for _, pl := range r.Placed {
 			if pl.Item == id {
+				n--
+			}
+		}
+		for _, d := range r.Decor {
+			if d.Item == id {
 				n--
 			}
 		}
@@ -123,8 +128,9 @@ type RoomResult struct {
 	Room     int // the room, counted from 0
 	Item     string
 	ItemName string
-	X, Y     int  // where the piece stands now (not for a style)
-	Changed  bool // false when the room was already like that
+	Wall     string // for a decoration: which wall it hangs on (player.WallLeft or WallRight); for furniture, X and Y are floor tiles, for a decoration they are its column and row
+	X, Y     int    // where the piece stands now (not for a style)
+	Changed  bool   // false when the room was already like that
 	Picture  []byte
 	Settled  []TrainDone
 }
@@ -249,6 +255,7 @@ type RoomLook struct {
 	FloorName string
 	WallName  string
 	Items     []PlacedView
+	Decor     []DecorView
 	FreeTiles int
 	Picture   []byte // nil when it could not be drawn
 	Settled   []TrainDone
@@ -293,6 +300,13 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 	for _, pl := range r.Placed {
 		it, _ := s.cat.Get(pl.Item) // tiles has already checked every piece
 		look.Items = append(look.Items, PlacedView{Item: pl.Item, Name: it.Title(), X: pl.X, Y: pl.Y, W: it.Footprint.W, D: it.Footprint.D})
+	}
+	if _, err := s.cells(*r, -1); err != nil {
+		return RoomLook{}, err
+	}
+	for _, d := range r.Decor {
+		it, _ := s.cat.Get(d.Item) // cells has already checked every decoration
+		look.Decor = append(look.Decor, DecorView{Item: d.Item, Name: it.Title(), Wall: d.Wall, X: d.X, Y: d.Y, W: it.Footprint.W, D: it.Footprint.D})
 	}
 	look.Picture = s.pictureWith(p, index, withGrid)
 	return look, nil
@@ -357,8 +371,9 @@ func (s *Service) Styles(userID string, kind catalog.Kind) ([]OwnedItem, error) 
 	return out, nil
 }
 
-// Unplaced lists the furniture a player owns that stands in no room, with how many copies are free, in catalog order. It is what a menu of "what can I place" shows.
-func (s *Service) Unplaced(userID string) ([]OwnedItem, error) {
+// Unplaced lists the items of a kind (Furniture or WallDecor) a player owns that stand or hang in no room, with how many copies are free, in catalog order.
+// It is what a menu of "what can I place" shows.
+func (s *Service) Unplaced(userID string, kind catalog.Kind) ([]OwnedItem, error) {
 	p, ok, err := s.saves.Get(userID)
 	if err != nil {
 		return nil, err
@@ -368,7 +383,7 @@ func (s *Service) Unplaced(userID string) ([]OwnedItem, error) {
 	}
 	var out []OwnedItem
 	for _, it := range s.cat.Items() {
-		if it.Kind != catalog.Furniture {
+		if it.Kind != kind {
 			continue
 		}
 		if n := freeCopies(&p, it.ID); n > 0 {

@@ -32,7 +32,9 @@ type GameService interface {
 	Move(userID string, index int, fromX, fromY, toX, toY int) (game.RoomResult, error)
 	PickUp(userID string, index int, x, y int) (game.RoomResult, error)
 	SetStyle(userID string, index int, kind catalog.Kind, id string) (game.RoomResult, error)
-	Unplaced(userID string) ([]game.OwnedItem, error)
+	Hang(userID string, index int, item, wall string, x, y int) (game.RoomResult, error)
+	Unhang(userID string, index int, wall string, x, y int) (game.RoomResult, error)
+	Unplaced(userID string, kind catalog.Kind) ([]game.OwnedItem, error)
 	Styles(userID string, kind catalog.Kind) ([]game.OwnedItem, error)
 }
 

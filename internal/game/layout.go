@@ -9,7 +9,7 @@ import (
 )
 
 // standingOrder is where Galih like to stand: the middle of the floor first, then outward. A Galih takes the first tile no furniture covers.
-// (Refining this later; the rule it follows is the one decided before when setting the Galih to stand on free tiles.)
+// (the rule it follows is the one decided before when setting the Galih to stand on free tiles.)
 var standingOrder = [][2]int{{3, 3}, {2, 3}, {3, 2}, {4, 3}, {3, 4}, {2, 2}, {4, 4}, {4, 2}, {2, 4}, {1, 3}, {3, 1}, {1, 2}, {2, 1}, {4, 1}, {1, 4}, {1, 1}}
 
 // Layout turns room number `index` (from 0) of a player into what the renderer draws.
@@ -35,6 +35,18 @@ func (s *Service) Layout(p player.Player, index int) (room.Layout, error) {
 			}
 		}
 		l.Items = append(l.Items, room.ItemAt{ID: pl.Item, X: pl.X, Y: pl.Y, W: w, D: d})
+	}
+
+	if _, err := s.cells(r, -1); err != nil { // refuses a decoration that is not wall decor, or on a wall that does not exist
+		return room.Layout{}, err
+	}
+	for _, d := range r.Decor {
+		it, _ := s.cat.Get(d.Item)
+		w, h := it.Footprint.W, it.Footprint.D
+		if d.X+w-1 > player.Grid || d.Y+h-1 > player.WallRows {
+			return room.Layout{}, fmt.Errorf("hung item %q does not fit at column %d, row %d", d.Item, d.X, d.Y)
+		}
+		l.Decor = append(l.Decor, room.DecorAt{ID: d.Item, Right: d.Wall == player.WallRight, X: d.X, Y: d.Y, W: w, D: h})
 	}
 
 	spots := standingOrder

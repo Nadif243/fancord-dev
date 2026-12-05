@@ -20,6 +20,7 @@ const (
 	dirFloors = "floor_styles"
 	dirWalls  = "wall_styles"
 	dirFurn   = "furniture"
+	dirDecor  = "wall_decor"
 
 	paletteFile = "palette.txt"
 )
@@ -36,6 +37,7 @@ type Library struct {
 	walls  map[string]*image.NRGBA
 	galih  map[string]*image.NRGBA
 	furn   map[string]*image.NRGBA
+	decor  map[string]*image.NRGBA
 }
 
 // Load reads every picture from fsys and checks it. It stops with ALL the problems it found, not only the first,
@@ -56,6 +58,8 @@ func Load(fsys fs.FS) (*Library, error) {
 	lib.galih, errs = loadDir(fsys, dirGalih, "galih_", false, checkGalih)
 	problems = append(problems, errs...)
 	lib.furn, errs = loadDir(fsys, dirFurn, "furniture_", true, checkFurniture) // furniture may not be drawn yet
+	problems = append(problems, errs...)
+	lib.decor, errs = loadDir(fsys, dirDecor, "decor_", true, checkDecor) // wall decor may not be drawn yet either
 	problems = append(problems, errs...)
 
 	if err := errors.Join(problems...); err != nil {
@@ -224,6 +228,46 @@ func checkFurniture(img *image.NRGBA) error {
 	return errors.New("the picture is empty")
 }
 
+// decorCells works out how many columns and rows a decoration's picture is made for, from its size. ok is false for a size no decoration has.
+func decorCells(width, height int) (w, d int, ok bool) {
+	if width%WallW != 0 || width < WallW || width > DecorCols*WallW {
+		return 0, 0, false
+	}
+	w = width / WallW
+	rest := height - (8*w - 1)
+	if rest < DecorRowH || rest%DecorRowH != 0 || rest/DecorRowH > DecorRows {
+		return 0, 0, false
+	}
+	return w, rest / DecorRowH, true
+}
+
+// checkDecor wants a picture of the size of some w x d decoration that only draws inside the band that follows the wall, and shows something.
+// (The band may be left partly empty: a poster does not have to fill its cells. Whether the size is the one the catalog says is for the asset check.)
+func checkDecor(img *image.NRGBA) error {
+	b := img.Bounds()
+	w, d, ok := decorCells(b.Dx(), b.Dy())
+	if !ok {
+		return fmt.Errorf("a wall decor picture is 16*w wide and 36*d + 8*w - 1 tall (for example 16x43, 32x51, 16x79 or 32x87), this is %dx%d", b.Dx(), b.Dy())
+	}
+	seen := false
+	for x := 0; x < b.Dx(); x++ {
+		top, bottom := decorColumn(x, w, d)
+		for y := 0; y < b.Dy(); y++ {
+			if img.NRGBAAt(b.Min.X+x, b.Min.Y+y).A == 0 {
+				continue
+			}
+			seen = true
+			if y < top || y > bottom {
+				return fmt.Errorf("pixel (%d,%d) is drawn outside the slanted band of the wall (rows %d to %d in this column)", x, y, top, bottom)
+			}
+		}
+	}
+	if !seen {
+		return errors.New("the picture is empty")
+	}
+	return nil
+}
+
 // Palette is the palette the pictures must follow.
 func (l *Library) Palette() *Palette { return l.pal }
 
@@ -250,6 +294,12 @@ func (l *Library) Floor(id string) (*image.NRGBA, bool) { img, ok := l.floors[id
 func (l *Library) Wall(id string) (*image.NRGBA, bool)  { img, ok := l.walls[id]; return img, ok }
 func (l *Library) Galih(id string) (*image.NRGBA, bool) { img, ok := l.galih[id]; return img, ok }
 
+// DecorIDs lists the wall decor pictures that exist.
+func (l *Library) DecorIDs() []string { return sortedKeys(l.decor) }
+
+// Decor gives a wall decor picture by ID.
+func (l *Library) Decor(id string) (*image.NRGBA, bool) { img, ok := l.decor[id]; return img, ok }
+
 // Furniture gives a furniture picture by ID.
 func (l *Library) Furniture(id string) (*image.NRGBA, bool) { img, ok := l.furn[id]; return img, ok }
 
@@ -258,7 +308,7 @@ func (l *Library) Each(fn func(folder, id string, img *image.NRGBA)) {
 	for _, d := range []struct {
 		folder string
 		m      map[string]*image.NRGBA
-	}{{dirGalih, l.galih}, {dirFloors, l.floors}, {dirWalls, l.walls}, {dirFurn, l.furn}} {
+	}{{dirGalih, l.galih}, {dirFloors, l.floors}, {dirWalls, l.walls}, {dirFurn, l.furn}, {dirDecor, l.decor}} {
 		for _, id := range sortedKeys(d.m) {
 			fn(d.folder, id, d.m[id])
 		}

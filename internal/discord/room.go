@@ -30,6 +30,15 @@ func (r *Router) addRoom() {
 	roomNumber := func() *discordgo.ApplicationCommandOption {
 		return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "room", Description: msg.RoomRoomOption, MinValue: &one, MaxValue: float64(player.MaxRooms)}
 	}
+	cell := func(name, description string, max int) *discordgo.ApplicationCommandOption {
+		return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: name, Description: description, Required: true, MinValue: &one, MaxValue: float64(max)}
+	}
+	wallOption := func() *discordgo.ApplicationCommandOption {
+		return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "wall", Description: msg.RoomWallOption, Required: true,
+			Choices: []*discordgo.ApplicationCommandOptionChoice{
+				{Name: msg.RoomWallLeftChoice, Value: player.WallLeft}, {Name: msg.RoomWallRightChoice, Value: player.WallRight},
+			}}
+	}
 	style := &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "style", Description: msg.RoomStyleOption, Required: true, Autocomplete: true}
 	r.add(&discordgo.ApplicationCommand{
 		Name:        "room",
@@ -49,6 +58,11 @@ func (r *Router) addRoom() {
 			sub("move", msg.RoomMoveDescription,
 				tile("x", msg.RoomFromXOption), tile("y", msg.RoomFromYOption), tile("to_x", msg.RoomToXOption), tile("to_y", msg.RoomToYOption), roomNumber()),
 			sub("pickup", msg.RoomPickupDescription, tile("x", msg.RoomFromXOption), tile("y", msg.RoomFromYOption), roomNumber()),
+			sub("hang", msg.RoomHangDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "item", Description: msg.RoomDecorOption, Required: true, Autocomplete: true},
+				wallOption(), cell("column", msg.RoomColumnOption, player.Grid), cell("row", msg.RoomRowOption, player.WallRows), roomNumber()),
+			sub("unhang", msg.RoomUnhangDescription,
+				wallOption(), cell("column", msg.RoomColumnOption, player.Grid), cell("row", msg.RoomRowOption, player.WallRows), roomNumber()),
 			sub("floor", msg.RoomFloorDescription, style, roomNumber()),
 			sub("wall", msg.RoomWallDescription, style, roomNumber()),
 		},
@@ -109,6 +123,18 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 			return roomFailure(s, i, user, sub, err)
 		}
 		return roomSay(s, i, sub, res.Changed, msg.RoomPickedUp(res.ItemName, res.Room, collectedText(res.Settled)), res.Picture, nil)
+	case "hang":
+		res, err := g.Hang(user, room, optValue(args, "item"), optValue(args, "wall"), intArg(args, "column"), intArg(args, "row"))
+		if err != nil {
+			return roomFailure(s, i, user, sub, err)
+		}
+		return roomSay(s, i, sub, res.Changed, msg.RoomHung(res.ItemName, res.Wall, res.X, res.Y, res.Room, collectedText(res.Settled)), res.Picture, nil)
+	case "unhang":
+		res, err := g.Unhang(user, room, optValue(args, "wall"), intArg(args, "column"), intArg(args, "row"))
+		if err != nil {
+			return roomFailure(s, i, user, sub, err)
+		}
+		return roomSay(s, i, sub, res.Changed, msg.RoomUnhung(res.ItemName, res.Room, collectedText(res.Settled)), res.Picture, nil)
 	case "floor", "wall":
 		kind := catalog.Floor
 		if sub == "wall" {
@@ -184,6 +210,11 @@ func roomFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wha
 		game.ErrBlocked:       msg.RoomBlocked,
 		game.ErrNoStanding:    msg.RoomNoStanding(player.MaxGalih),
 		game.ErrNothingThere:  msg.RoomNothingThere,
+		game.ErrNotDecor:      msg.RoomNotDecor,
+		game.ErrNoSuchWall:    msg.RoomNoSuchWall,
+		game.ErrOffWall:       msg.RoomOffWall,
+		game.ErrWallBlocked:   msg.RoomWallBlocked,
+		game.ErrNothingHung:   msg.RoomNothingHung,
 		game.ErrNotAStyle:     msg.RoomNotAStyle,
 		game.ErrStyleNotOwned: msg.RoomStyleNotOwned,
 	}
@@ -212,7 +243,9 @@ func (r *Router) roomChoices(i *discordgo.InteractionCreate) []*discordgo.Applic
 	var err error
 	switch {
 	case opts[0].Name == "place" && focused == "item":
-		list, err = r.deps.Game.Unplaced(user)
+		list, err = r.deps.Game.Unplaced(user, catalog.Furniture)
+	case opts[0].Name == "hang" && focused == "item":
+		list, err = r.deps.Game.Unplaced(user, catalog.WallDecor)
 	case opts[0].Name == "floor" && focused == "style":
 		list, err = r.deps.Game.Styles(user, catalog.Floor)
 	case opts[0].Name == "wall" && focused == "style":
@@ -245,6 +278,9 @@ func roomViewText(look game.RoomLook, grid bool) string {
 	}
 	for _, p := range look.Items {
 		shown.Pieces = append(shown.Pieces, msg.RoomPiece{Name: p.Name, X: p.X, Y: p.Y, W: p.W, D: p.D})
+	}
+	for _, d := range look.Decor {
+		shown.Hung = append(shown.Hung, msg.RoomHungPiece{Name: d.Name, Wall: d.Wall, X: d.X, Y: d.Y})
 	}
 	return msg.RoomView(shown, collectedText(look.Settled))
 }

@@ -83,3 +83,39 @@ func (f Footprint) box() image.Rectangle {
 
 // frontSum is the "how far to the front" number of the footprint's front tile. Bigger is closer to the viewer.
 func (f Footprint) frontSum() int { return (f.X + f.W - 1) + (f.Y + f.D - 1) }
+
+// Wall decor hangs on a grid of cells on each wall: DecorCols columns (counted from the back corner) by DecorRows rows (counted from the top).
+// A cell is 16 pixels wide (one wall strip) and DecorRowH tall. The wall strip is 73 tall, so two rows leave one spare pixel row at the bottom.
+const (
+	DecorCols, DecorRows = Grid, 2
+	DecorRowH            = 36
+)
+
+// DecorFootprint is the part of a wall a decoration covers: columns X..X+W-1 by rows Y..Y+D-1, counted from 1.
+type DecorFootprint struct{ X, Y, W, D int }
+
+// Valid says whether the footprint is a real rectangle inside the wall.
+func (f DecorFootprint) Valid() bool {
+	return f.W >= 1 && f.D >= 1 && f.X >= 1 && f.Y >= 1 && f.X+f.W-1 <= DecorCols && f.Y+f.D-1 <= DecorRows
+}
+
+// DecorSize is the size a decoration's picture must have: w columns by d rows. It is as wide as its columns, and as tall as its rows plus the slope of the wall.
+func DecorSize(w, d int) (width, height int) { return WallW * w, DecorRowH*d + 8*w - 1 }
+
+// decorColumn says which rows of column x (counted from 0) of a w x d decoration's picture are inside the band that follows the wall: top..bottom, both included.
+// It is the wall strip's own slope (see wallColumn), carried across all the columns the decoration covers.
+func decorColumn(x, w, d int) (top, bottom int) {
+	top = 8*w - 1 - x/2
+	return top, top + DecorRowH*d - 1
+}
+
+// decorSpot is where the picture of a decoration goes on the canvas (its top left corner). The right wall's picture is the flipped one.
+// Derivation: strip i of the left wall is at x = backX-16i and y = wallTopY+8i, and the strip's top edge is wallColumn(0) = 7 rows lower than that,
+// while the picture's own top edge at its left end is 8w-1 rows below its top, so the picture starts 8*(first column - 1) + 36*(row - 1) below wallTopY.
+func decorSpot(f DecorFootprint, right bool) (x, y int) {
+	y = wallTopY + 8*(f.X-1) + DecorRowH*(f.Y-1)
+	if right {
+		return cornerX + 16*(f.X-1), y
+	}
+	return backX - 16*(f.X-1+f.W-1), y
+}

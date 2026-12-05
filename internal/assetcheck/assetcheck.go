@@ -122,6 +122,11 @@ func crossCheck(lib *room.Library, cat *catalog.Catalog, opt Options, rep *Repor
 				rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: a %dx%d item needs a picture %d pixels wide, this one is %d", folder, id, it.Footprint.W, it.Footprint.D, want, img.Bounds().Dx()))
 			}
 		}
+		if it.Kind == catalog.WallDecor {
+			if w, h := room.DecorSize(it.Footprint.W, it.Footprint.D); img.Bounds().Dx() != w || img.Bounds().Dy() != h {
+				rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: a decoration of %d columns by %d rows needs a picture %dx%d, this one is %dx%d", folder, id, it.Footprint.W, it.Footprint.D, w, h, img.Bounds().Dx(), img.Bounds().Dy()))
+			}
+		}
 		rep.Errors = append(rep.Errors, paletteProblems(fmt.Sprintf("%s/%s.png", folder, id), img, lib.Palette())...)
 	})
 
@@ -134,7 +139,7 @@ func crossCheck(lib *room.Library, cat *catalog.Catalog, opt Options, rep *Repor
 		switch {
 		case it.Status == catalog.Draft:
 			// still being made; nothing to say
-		case it.Kind != catalog.Furniture:
+		case it.Kind != catalog.Furniture && it.Kind != catalog.WallDecor:
 			// a Galih, floor or wall cannot be drawn without its picture
 			rep.Errors = append(rep.Errors, line+" (a "+string(it.Kind)+" cannot be shown without it)")
 		case opt.Launch && it.Status == catalog.Live:

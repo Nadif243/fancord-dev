@@ -6,7 +6,8 @@ import (
 	"strconv"
 )
 
-// The coordinate grid is drawn by the bot on top of a finished room, so players can see which tile is which: every tile of the floor gets its "x,y".
+// The coordinate grid is drawn by the bot on top of a finished room, so players can see which tile is which: every tile of the floor gets its "x,y",
+// and every cell of the two walls gets its "column,row" with a K (kiri, the left wall) or an N (kanan, the right wall) in front.
 // It is not part of the artists' work and not in the palette: it only has to be easy to read on any floor.
 var (
 	colGridText   = rgb(0xffffff)
@@ -26,6 +27,8 @@ var glyphs = map[byte][5]string{
 	'8': {"111", "101", "111", "101", "111"},
 	'9': {"111", "101", "111", "001", "111"},
 	',': {"00", "00", "00", "01", "10"},
+	'K': {"101", "101", "110", "101", "101"},
+	'N': {"110", "101", "101", "101", "101"},
 }
 
 // textWidth is how many pixels wide a label is: the glyphs and one empty column between them.
@@ -65,7 +68,7 @@ func drawText(dst *image.NRGBA, s string, x, y int) {
 	}
 }
 
-// drawGrid writes the "x,y" of every floor tile, counted from 1, in the middle of the tile. It draws over everything, furniture included.
+// drawGrid writes the "x,y" of every floor tile, counted from 1, in the middle of the tile, and the cell of every wall cell. It draws over everything, furniture and decoration included.
 func drawGrid(dst *image.NRGBA) {
 	for ty := 0; ty < Grid; ty++ {
 		for tx := 0; tx < Grid; tx++ {
@@ -74,4 +77,19 @@ func drawGrid(dst *image.NRGBA) {
 			drawText(dst, label, ox+(TileW-textWidth(label))/2, oy+(TileH-5)/2)
 		}
 	}
+	for _, wall := range []struct {
+		letter string
+		right  bool
+	}{{"K", false}, {"N", true}} {
+		for col := 1; col <= DecorCols; col++ {
+			for row := 1; row <= DecorRows; row++ {
+				label := wall.letter + strconv.Itoa(col) + "," + strconv.Itoa(row)
+				x, y := decorSpot(DecorFootprint{X: col, Y: row, W: 1, D: 1}, wall.right)
+				drawText(dst, label, x+(WallW-textWidth(label))/2, y+wallLabelDrop)
+			}
+		}
+	}
 }
+
+// wallLabelDrop is how far below the top of a wall cell's picture its label starts: about the middle of the cell, where the wall is.
+const wallLabelDrop = 19

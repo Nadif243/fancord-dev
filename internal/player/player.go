@@ -24,6 +24,13 @@ const (
 	MaxGalih = 3 // every player holds exactly three Galih when fully set up; a new player starts with one
 	MaxRooms = 4
 	Grid     = 4 // the floor is 4x4 tiles
+	WallRows = 2 // each wall has 4 columns (the same as the floor is wide) by 2 rows of decoration cells
+)
+
+// The two back walls, as they are written in saves.
+const (
+	WallLeft  = "left"
+	WallRight = "right"
 )
 
 // ErrCorrupt means the file cannot be trusted: it is not valid JSON, or breaks a rule of the record. It is never repaired automatically.
@@ -64,11 +71,20 @@ type Placed struct {
 	Y    int    `json:"y"`
 }
 
+// Hung is one decoration on a wall of a room: its ID, which wall, and the cell of its top corner. The column is counted from the back corner and the row from the top, both from 1.
+type Hung struct {
+	Item string `json:"item"`
+	Wall string `json:"wall"` // WallLeft or WallRight
+	X    int    `json:"x"`
+	Y    int    `json:"y"`
+}
+
 // Room is one of the player's rooms.
 type Room struct {
 	Floor  string   `json:"floor"`
 	Wall   string   `json:"wall"`
 	Placed []Placed `json:"placed"`
+	Decor  []Hung   `json:"decor,omitempty"` // added after the first release of the format: a save without it simply has no decoration, so the version number does not change
 }
 
 // Streak is the combined daily streak. LastDay is a WIB day such as 2026-12-01.
@@ -171,6 +187,11 @@ func (p Player) Validate() error {
 		for _, it := range r.Placed {
 			if it.Item == "" || it.X < 1 || it.X > Grid || it.Y < 1 || it.Y > Grid {
 				add("room %d has an item %q at (%d,%d), outside the %dx%d floor", n+1, it.Item, it.X, it.Y, Grid, Grid)
+			}
+		}
+		for _, d := range r.Decor {
+			if d.Item == "" || (d.Wall != WallLeft && d.Wall != WallRight) || d.X < 1 || d.X > Grid || d.Y < 1 || d.Y > WallRows {
+				add("room %d has a decoration %q on wall %q at column %d, row %d, outside the %dx%d wall", n+1, d.Item, d.Wall, d.X, d.Y, Grid, WallRows)
 			}
 		}
 	}
@@ -300,6 +321,9 @@ func (p Player) Clone() Player {
 	for i, r := range p.Rooms {
 		c.Rooms[i] = r
 		c.Rooms[i].Placed = append([]Placed{}, r.Placed...)
+		if r.Decor != nil {
+			c.Rooms[i].Decor = append([]Hung{}, r.Decor...)
+		}
 	}
 	return c
 }

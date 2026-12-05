@@ -19,11 +19,19 @@ type ItemAt struct {
 	X, Y, W, D int
 }
 
+// DecorAt is a decoration on a wall: Right says which wall, and it covers W x D cells with its top corner at column X, row Y (counted from 1, the column from the back corner).
+type DecorAt struct {
+	ID         string
+	Right      bool
+	X, Y, W, D int
+}
+
 // Layout is everything that decides how one room looks. Two equal layouts give the same picture, which is what lets the picture be cached.
 type Layout struct {
 	Floor, Wall string // style IDs
 	Galih       []GalihAt
 	Items       []ItemAt
+	Decor       []DecorAt
 	// Grid writes the "x,y" of every tile on top of the room, so a player can tell which tile is which.
 	Grid bool
 }
@@ -37,6 +45,9 @@ func (l Layout) key(background string) string {
 	}
 	for _, it := range l.Items {
 		fmt.Fprintf(&b, "|i:%s@%d,%d:%dx%d", it.ID, it.X, it.Y, it.W, it.D)
+	}
+	for _, d := range l.Decor {
+		fmt.Fprintf(&b, "|d:%s@%t,%d,%d:%dx%d", d.ID, d.Right, d.X, d.Y, d.W, d.D)
 	}
 	return b.String()
 }
@@ -86,6 +97,14 @@ func (s *Studio) artRoom(l Layout, bg color.Color) (*image.NRGBA, error) {
 		}
 		items = append(items, Item{Sprite: sprite, Footprint: Footprint{X: it.X, Y: it.Y, W: it.W, D: it.D}})
 	}
+	var decor []WallItem
+	for _, d := range l.Decor {
+		sprite, ok := s.lib.Decor(d.ID)
+		if !ok {
+			sprite = decorPlaceholder(d.W, d.D)
+		}
+		decor = append(decor, WallItem{Sprite: sprite, Right: d.Right, DecorFootprint: DecorFootprint{X: d.X, Y: d.Y, W: d.W, D: d.D}})
+	}
 	for _, g := range l.Galih {
 		sprite, ok := s.lib.Galih(g.ID)
 		if !ok {
@@ -93,7 +112,7 @@ func (s *Studio) artRoom(l Layout, bg color.Color) (*image.NRGBA, error) {
 		}
 		items = append(items, Item{Sprite: sprite, Footprint: Footprint{X: g.X, Y: g.Y, W: 1, D: 1}})
 	}
-	img, err := Render(Scene{Floor: floor, Wall: wall, Items: items, Palette: s.lib.Palette(), Background: bg})
+	img, err := Render(Scene{Floor: floor, Wall: wall, Items: items, Decor: decor, Palette: s.lib.Palette(), Background: bg})
 	if err != nil {
 		return nil, err
 	}
@@ -106,4 +125,28 @@ func (s *Studio) artRoom(l Layout, bg color.Color) (*image.NRGBA, error) {
 // placeholder is the box drawn for furniture that has no picture yet.
 func placeholder(w, d int) *image.NRGBA {
 	return Box(w, d, 10+4*(w+d-2), woodBox)
+}
+
+// The placeholder is light on purpose: the walls are wood-colored, and a frame that blends in cannot be seen.
+var (
+	decorFill = rgb(0xe8d9b5)
+	decorEdge = rgb(0x52331f)
+)
+
+// decorPlaceholder is the frame drawn for a decoration that has no picture yet: a slanted board with a darker edge, two pixels in from the borders of its cells.
+func decorPlaceholder(w, d int) *image.NRGBA {
+	width, height := DecorSize(w, d)
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for x := 2; x < width-2; x++ {
+		top, bottom := decorColumn(x, w, d)
+		for y := top + 2; y <= bottom-2; y++ {
+			edge := x == 2 || x == width-3 || y == top+2 || y == bottom-2
+			if edge {
+				img.SetNRGBA(x, y, decorEdge)
+			} else {
+				img.SetNRGBA(x, y, decorFill)
+			}
+		}
+	}
+	return img
 }

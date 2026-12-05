@@ -1,4 +1,4 @@
-// Package catalog is the list of every item in the game: Galih variants, floor styles, wall styles, furniture and food.
+// Package catalog is the list of every item in the game: Galih variants, floor styles, wall styles, furniture, wall decor and food.
 //
 // The list lives in a file (assets/catalog.json), never in code, so adding an item is adding a line there and a picture next to it.
 // A player's save refers to items only by their ID, which is why an ID can never change once the game has launched.
@@ -28,6 +28,8 @@ const (
 	Floor     Kind = "floor_style"
 	Wall      Kind = "wall_style"
 	Furniture Kind = "furniture"
+	// WallDecor hangs on one of the two back walls (posters, shelves, banners).
+	WallDecor Kind = "wall_decor"
 	// Food is eaten by Galih to raise bond. It has no picture of its own yet (an icon or emoji is shown), so it has no folder in assets/.
 	Food Kind = "food"
 )
@@ -118,7 +120,9 @@ func (s Stats) With(name string, v int) (Stats, bool) {
 	return s, true
 }
 
-// Footprint is how many tiles a piece of furniture covers: W along x (toward the right wall), D along y (toward the left wall).
+// Footprint is how much room an item takes up.
+// Furniture covers floor tiles: W along x (toward the right wall), D along y (toward the left wall).
+// Wall decor covers cells of the wall: W columns along the wall (counted from the back corner) and D rows (from the top).
 type Footprint struct {
 	W int `json:"w"`
 	D int `json:"d"`
@@ -129,7 +133,7 @@ type Item struct {
 	ID        string     `json:"id"`
 	Kind      Kind       `json:"kind"`
 	Name      string     `json:"name,omitempty"`       // what players read; until it is filled in, the ID is shown
-	Footprint *Footprint `json:"footprint,omitempty"`  // furniture only
+	Footprint *Footprint `json:"footprint,omitempty"`  // furniture and wall decor only
 	BaseStats *Stats     `json:"base_stats,omitempty"` // Galih only
 	Rarity    Rarity     `json:"rarity"`
 	Set       string     `json:"set,omitempty"`
@@ -166,6 +170,7 @@ var kindInfo = map[Kind]struct{ Prefix, Folder string }{
 	Floor:     {"floor_", "floor_styles"},
 	Wall:      {"wall_", "wall_styles"},
 	Furniture: {"furniture_", "furniture"},
+	WallDecor: {"decor_", "wall_decor"},
 	Food:      {"food_", ""},
 }
 
@@ -182,8 +187,11 @@ func KindOfFolder(folder string) (Kind, bool) {
 	return "", false
 }
 
-// Footprints that exist at launch. There is no rotation, so 1x2 is not the same as 2x1 and is not offered.
+// Footprints that exist at launch. There is no rotation, so 1x2 is not the same as 2x1 and is not offered for furniture.
 var allowedFootprints = []Footprint{{1, 1}, {2, 1}, {2, 2}}
+
+// Wall decor is W columns wide (the wall has 4) and D rows tall (the wall has 2). A tall one (1 column, 2 rows) is fine: a banner is not a rotated poster.
+var allowedDecorFootprints = []Footprint{{1, 1}, {2, 1}, {1, 2}, {2, 2}}
 
 var idPattern = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 
@@ -262,12 +270,19 @@ func checkItem(it Item, add func(string, ...any)) {
 		add("unknown status %q (use draft, live or retired)", it.Status)
 	}
 
-	if it.Kind == Furniture {
+	switch it.Kind {
+	case Furniture:
 		if it.Footprint == nil || !slices.Contains(allowedFootprints, *it.Footprint) {
 			add("furniture needs a footprint of 1x1, 2x1 or 2x2 (w x d)")
 		}
-	} else if it.Footprint != nil {
-		add("only furniture has a footprint")
+	case WallDecor:
+		if it.Footprint == nil || !slices.Contains(allowedDecorFootprints, *it.Footprint) {
+			add("wall decor needs a footprint of 1x1, 2x1, 1x2 or 2x2 (columns x rows)")
+		}
+	default:
+		if it.Footprint != nil {
+			add("only furniture and wall decor have a footprint")
+		}
 	}
 	if it.Kind == Galih {
 		if it.BaseStats == nil {

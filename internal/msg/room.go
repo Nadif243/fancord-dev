@@ -26,18 +26,31 @@ const (
 	RoomFloorDescription  = "Ganti lantai ruangan"
 	RoomWallDescription   = "Ganti dinding ruangan"
 	RoomStyleOption       = "Pilihan yang kamu punya"
+	RoomHangDescription   = "Gantung hiasan dinding dari koleksimu"
+	RoomDecorOption       = "Hiasan dinding yang digantung"
+	RoomWallOption        = "Dinding: kiri atau kanan"
+	RoomWallLeftChoice    = "Dinding kiri"
+	RoomWallRightChoice   = "Dinding kanan"
+	RoomColumnOption      = "Kolom (1 sampai 4, mulai dari sudut belakang)"
+	RoomRowOption         = "Baris (1 sampai 2, 1 = paling atas)"
+	RoomUnhangDescription = "Lepas hiasan dari dinding (tetap jadi milikmu)"
 	RoomHouseDescription  = "Lihat semua ruangan sekaligus"
 	RoomButtonHouse       = "Rumah"
 	RoomNoSuchRoom        = "Ruangan itu belum ada."
 	RoomNotFurniture      = "Itu bukan furnitur."
-	RoomNotOwned          = "Kamu tidak punya furnitur itu yang masih bebas. Yang sudah ditaruh harus diambil dulu."
+	RoomNotOwned          = "Kamu tidak punya barang itu yang masih bebas. Yang sudah terpasang harus diambil dulu."
+	RoomNotDecor          = "Itu bukan hiasan dinding."
+	RoomOffWall           = "Hiasan itu tidak muat di sana: seluruhnya harus berada di dalam dinding (4 kolom, 2 baris)."
+	RoomWallBlocked       = "Sudah ada hiasan lain di sana."
+	RoomNothingHung       = "Tidak ada hiasan di kolom dan baris itu."
+	RoomNoSuchWall        = "Pilih dinding kiri atau kanan."
 	RoomOutOfRoom         = "Furnitur itu tidak muat di sana: seluruhnya harus berada di dalam lantai 4x4."
 	RoomBlocked           = "Sudah ada furnitur lain di sana."
 	RoomNothingThere      = "Tidak ada furnitur di petak itu."
 	RoomNotAStyle         = "Itu bukan lantai atau dinding."
 	RoomStyleNotOwned     = "Kamu belum punya pilihan itu."
 	RoomNoSuchPlayer      = "Orang itu belum mulai bermain game Galih."
-	roomGridLegend        = "Angka di petak adalah x,y: x makin besar ke arah dinding kanan, y makin besar ke arah dinding kiri."
+	roomGridLegend        = "Angka di lantai adalah x,y: x makin besar ke arah dinding kanan, y makin besar ke arah dinding kiri. Di dinding, K = kiri dan N = kanan, lalu kolom,baris (kolom 1 di sudut belakang, baris 1 paling atas)."
 	roomPlacedUnchanged   = "sudah ada di sana."
 	roomStyleUnchanged    = "Ruangan itu sudah memakainya."
 	roomListLimit         = 12 // how many pieces a room's text lists before it says "dan lainnya"
@@ -55,6 +68,21 @@ type RoomPiece struct {
 	W, D int
 }
 
+// RoomHungPiece is one decoration on a wall of a room, in a room's text. Wall is "left" or "right"; X is its column and Y its row.
+type RoomHungPiece struct {
+	Name string
+	Wall string
+	X, Y int
+}
+
+// wallTag is how a wall is written next to its cells in the picture's grid: K (kiri) or N (kanan).
+func wallTag(wall string) string {
+	if wall == "right" {
+		return "N"
+	}
+	return "K"
+}
+
 // RoomShown is what the picture of a room is about.
 type RoomShown struct {
 	Owner       string // the owner's Discord ID
@@ -62,6 +90,7 @@ type RoomShown struct {
 	Room, Rooms int // Room counted from 0
 	Floor, Wall string
 	Pieces      []RoomPiece
+	Hung        []RoomHungPiece
 	FreeTiles   int
 	Grid        bool
 }
@@ -84,6 +113,17 @@ func RoomView(r RoomShown, done []Collected) string {
 			items = append(items, fmt.Sprintf("%s (%d,%d)", escape(p.Name), p.X, p.Y))
 		}
 		b.WriteString("Isi: " + strings.Join(items, ", "))
+	}
+	if len(r.Hung) > 0 {
+		items := make([]string, 0, roomListLimit+1)
+		for n, h := range r.Hung {
+			if n == roomListLimit {
+				items = append(items, fmt.Sprintf("dan %d lainnya", len(r.Hung)-roomListLimit))
+				break
+			}
+			items = append(items, fmt.Sprintf("%s (%s%d,%d)", escape(h.Name), wallTag(h.Wall), h.X, h.Y))
+		}
+		b.WriteString("\nHiasan dinding: " + strings.Join(items, ", "))
 	}
 	if r.Grid {
 		b.WriteString("\n" + roomGridLegend)
@@ -126,4 +166,18 @@ func RoomStyleSet(isWall bool, name string, room int, changed bool, done []Colle
 // RoomHouse is the text under the picture of a whole house. open is how many rooms the owner has, total how many there can be.
 func RoomHouse(owner string, open, total int, done []Collected) string {
 	return collected(done) + fmt.Sprintf("**Seluruh rumah** milik <@%s>\nRuangan yang sudah dibuka: %d dari %d. Ruangan yang gelap belum dibuka.\nPilih ruangan dengan tombol di bawah.", owner, open, total)
+}
+
+// RoomHung answers a decoration hung on a wall; x is its column and y its row.
+func RoomHung(name, wall string, x, y, room int, done []Collected) string {
+	side := "kiri"
+	if wall == "right" {
+		side = "kanan"
+	}
+	return collected(done) + fmt.Sprintf("**%s** digantung di dinding %s (kolom %d, baris %d) di %s.", escape(name), side, x, y, inRoom(room))
+}
+
+// RoomUnhung answers a decoration taken down.
+func RoomUnhung(name string, room int, done []Collected) string {
+	return collected(done) + fmt.Sprintf("**%s** dilepas dari dinding di %s. Masih jadi milikmu.", escape(name), inRoom(room))
 }

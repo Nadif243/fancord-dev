@@ -415,6 +415,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 		r.onRoomButton(s, i, rb)
 		return
 	}
+	if sc, ok := parseShopComponent(customID); ok {
+		r.onShopComponent(s, i, sc)
+		return
+	}
 	if key, choice, ok := which.ParseCustomID(customID); ok {
 		r.onWhich(s, i, key, choice)
 		return

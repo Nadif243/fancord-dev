@@ -1,9 +1,9 @@
 package discord
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -11,6 +11,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/catalog"
 	"github.com/Nadif243/fancord-bot/internal/game"
 	"github.com/Nadif243/fancord-bot/internal/msg"
+	"github.com/Nadif243/fancord-bot/internal/player"
 )
 
 // addShop registers /shop: look at today's stock, buy an item, buy the next room. Everything it answers is seen only by the player,
@@ -53,7 +54,8 @@ func (r *Router) handleShop(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return shopFailure(s, i, user, "view", err)
 		}
-		return replyPrivate(s, i, msg.ShopView(shopText(v), collectedText(v.Settled)))
+		embed, files := r.shopOverviewEmbed(i, v)
+		return replyEmbed(s, i, embed, true, files, shopOverviewComponents(v))
 	case "buy":
 		count := 1
 		for _, o := range opts[0].Options {
@@ -65,25 +67,20 @@ func (r *Router) handleShop(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return shopFailure(s, i, user, "buy", err)
 		}
-		return replyPrivate(s, i, msg.ShopBought(res.Name, res.Count, res.Spent, res.Coins, res.Left, collectedText(res.Settled)))
+		embed, files := r.shopBoughtEmbed(i, res)
+		return replyEmbed(s, i, embed, true, files, nil)
 	case "room":
 		res, err := r.deps.Game.UnlockRoom(user)
 		if err != nil {
 			return shopFailure(s, i, user, "room", err)
 		}
-		text := msg.ShopRoomUnlocked(res.Room, res.Spent, res.Coins, collectedText(res.Settled))
-		data := &discordgo.InteractionResponseData{Content: text, AllowedMentions: nobody(), Flags: discordgo.MessageFlagsEphemeral}
-		if res.Picture == nil {
-			data.Content += "\n" + msg.GalihNoPicture
-		} else {
-			data.Files = []*discordgo.File{{Name: "room.png", ContentType: "image/png", Reader: bytes.NewReader(res.Picture)}}
-		}
-		return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource, Data: data})
+		embed, files := shopRoomEmbed(i, res)
+		return replyEmbed(s, i, embed, true, files, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
 
-// shopFailure answers a refused purchase with its own private sentence. Only a real fault (a damaged or unsaveable record) comes back as an error to log.
+// shopFailure answers a refused purchase with a private error embed. Only a real fault (a damaged or unsaveable record) comes back as an error to log.
 func shopFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, what string, err error) error {
 	text := map[error]string{
 		game.ErrNotForSale:     msg.ShopNotForSale,
@@ -94,7 +91,11 @@ func shopFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wha
 	}
 	for sentinel, t := range text {
 		if errors.Is(err, sentinel) {
-			return replyPrivate(s, i, t)
+			return replyEmbedPrivate(s, i, &discordgo.MessageEmbed{
+				Author:      embedAuthor(i, msg.ShopErrorHeader),
+				Description: t,
+				Color:       colorError,
+			})
 		}
 	}
 	return galihFailure(s, i, user, "shop "+what, 0, err)
@@ -130,17 +131,391 @@ func (r *Router) shopChoices(i *discordgo.InteractionCreate) []*discordgo.Applic
 	return out
 }
 
+// shopLineOf turns one game.ShopEntry into msg.ShopLine.
+func shopLineOf(e game.ShopEntry) msg.ShopLine {
+	return msg.ShopLine{
+		Name:    e.Name,
+		Rare:    e.Rarity == catalog.Rare,
+		Price:   e.Price,
+		Left:    e.Left,
+		Owned:   e.Owned,
+		IsStyle: e.Kind == catalog.Floor || e.Kind == catalog.Wall,
+	}
+}
+
 // shopText copies the game's shop into the text's own values.
 func shopText(v game.ShopView) msg.ShopShown {
-	line := func(e game.ShopEntry) msg.ShopLine {
-		return msg.ShopLine{Name: e.Name, Rare: e.Rarity == catalog.Rare, Price: e.Price, Left: e.Left, Owned: e.Owned, IsStyle: e.Kind == catalog.Floor || e.Kind == catalog.Wall}
-	}
 	out := msg.ShopShown{Coins: v.Coins, RoomHave: v.Room.Have, RoomNext: v.Room.Next, RoomPrice: v.Room.Price}
 	for _, e := range v.Rotating {
-		out.Rotating = append(out.Rotating, line(e))
+		out.Rotating = append(out.Rotating, shopLineOf(e))
 	}
 	for _, e := range v.Always {
-		out.Always = append(out.Always, line(e))
+		out.Always = append(out.Always, shopLineOf(e))
 	}
 	return out
+}
+
+// shopAllEntries returns today's rotating items followed by always-available items in shelf slot order.
+func shopAllEntries(v game.ShopView) []game.ShopEntry {
+	out := make([]game.ShopEntry, 0, len(v.Rotating)+len(v.Always))
+	out = append(out, v.Rotating...)
+	out = append(out, v.Always...)
+	return out
+}
+
+// shopOverviewEmbed builds the main /shop view embed with the composite daily shelf PNG attached.
+func (r *Router) shopOverviewEmbed(i *discordgo.InteractionCreate, v game.ShopView) (*discordgo.MessageEmbed, []embedFile) {
+	shown := shopText(v)
+	fields := []*discordgo.MessageEmbedField{
+		{Name: msg.ShopFieldRotating, Value: msg.ShopNumberedLines(shown.Rotating, 1)},
+	}
+	if len(shown.Always) > 0 {
+		fields = append(fields, &discordgo.MessageEmbedField{
+			Name:  msg.ShopFieldAlways,
+			Value: msg.ShopNumberedLines(shown.Always, len(shown.Rotating)+1),
+		})
+	}
+	fields = append(fields, &discordgo.MessageEmbedField{
+		Name:  msg.ShopFieldRoom,
+		Value: msg.ShopRoomField(v.Room.Have, player.MaxRooms, v.Room.Next, v.Room.Price),
+	})
+	if settled := msg.RoomSettled(collectedText(v.Settled)); settled != "" {
+		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: settled})
+	}
+
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.ShopEmbedHeader),
+		Description: msg.ShopCoinsLine(v.Coins),
+		Color:       colorShop,
+		Fields:      fields,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.ShopViewFooter},
+	}
+	var files []embedFile
+	if r.deps.Game != nil {
+		if f, ok := attachImage(embed, "shop.png", r.deps.Game.ShopShelf(v)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+// shopItemEmbed builds the close-up detail embed for one item selected from the shop dropdown, with its crisp preview card.
+// notice is an optional confirmation banner shown after buying via a button.
+func (r *Router) shopItemEmbed(i *discordgo.InteractionCreate, v game.ShopView, e game.ShopEntry, notice string, settled []game.TrainDone) (*discordgo.MessageEmbed, []embedFile) {
+	isStyle := e.Kind == catalog.Floor || e.Kind == catalog.Wall
+	title := e.Name
+	color := colorShop
+	if e.Rarity == catalog.Rare {
+		title += " · " + msg.ShopRareBadge
+		color = colorRare
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.ShopDetailHeader),
+		Title:       title,
+		Description: notice,
+		Color:       color,
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: msg.ShopFieldKind, Value: msg.ShopKindLabel(string(e.Kind)), Inline: true},
+			{Name: msg.ShopFieldPrice, Value: fmt.Sprintf("%d koin", e.Price), Inline: true},
+			{Name: msg.ShopFieldWallet, Value: fmt.Sprintf("%d koin", v.Coins), Inline: true},
+			{Name: msg.ShopFieldStock, Value: msg.ShopStockText(e.Left, e.Owned, isStyle), Inline: true},
+			{Name: msg.ShopFieldOwned, Value: fmt.Sprintf("%d", e.Owned), Inline: true},
+		},
+		Footer: &discordgo.MessageEmbedFooter{Text: msg.ShopDetailFooter},
+	}
+	if s := msg.RoomSettled(collectedText(settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil {
+		if f, ok := attachImage(embed, "item.png", r.deps.Game.ItemPreview(e.ID)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+// shopBoughtEmbed builds the private receipt embed for /shop buy, with the bought item's preview as thumbnail.
+func (r *Router) shopBoughtEmbed(i *discordgo.InteractionCreate, res game.BuyResult) (*discordgo.MessageEmbed, []embedFile) {
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.ShopBoughtHeader),
+		Description: msg.ShopBought(res.Name, res.Count, res.Spent, res.Coins, res.Left, nil),
+		Color:       colorShop,
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: msg.ShopFieldWallet, Value: fmt.Sprintf("%d koin", res.Coins), Inline: true},
+			{Name: msg.ShopFieldRemaining, Value: msg.ShopStockText(res.Left, 0, false), Inline: true},
+		},
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil {
+		if f, ok := attachThumb(embed, "item.png", r.deps.Game.ItemPreview(res.Item)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+// shopRoomEmbed builds the private embed for unlocking a new room, with the new room picture inside the embed.
+func shopRoomEmbed(i *discordgo.InteractionCreate, res game.UnlockResult) (*discordgo.MessageEmbed, []embedFile) {
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.ShopRoomHeader),
+		Description: msg.ShopRoomUnlocked(res.Room, res.Spent, res.Coins, nil),
+		Color:       colorRoom,
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
+		files = append(files, f)
+	} else {
+		embed.Description += "\n" + msg.GalihNoPicture
+	}
+	return embed, files
+}
+
+// ---- interactive shop components (select menu + buy/back/room buttons) ----
+
+type shopActionKind string
+
+const (
+	shopActHome shopActionKind = "home"
+	shopActPick shopActionKind = "pick"
+	shopActBuy  shopActionKind = "buy"
+	shopActRoom shopActionKind = "room"
+)
+
+type shopComponent struct {
+	Kind  shopActionKind
+	Item  string
+	Count int
+}
+
+const (
+	shopPickID = "shop:pick"
+	shopHomeID = "shop:home"
+	shopRoomID = "shop:room"
+)
+
+func shopBuyID(item string, count int) string {
+	return fmt.Sprintf("shop:buy:%s:%d", item, count)
+}
+
+// parseShopComponent parses custom IDs belonging to the interactive shop embed.
+func parseShopComponent(id string) (shopComponent, bool) {
+	switch id {
+	case shopHomeID:
+		return shopComponent{Kind: shopActHome}, true
+	case shopPickID:
+		return shopComponent{Kind: shopActPick}, true
+	case shopRoomID:
+		return shopComponent{Kind: shopActRoom}, true
+	}
+	parts := strings.Split(id, ":")
+	if len(parts) == 4 && parts[0] == "shop" && parts[1] == "buy" && parts[2] != "" {
+		n, err := strconv.Atoi(parts[3])
+		if err == nil && n >= 1 && n <= game.MaxBuy {
+			return shopComponent{Kind: shopActBuy, Item: parts[2], Count: n}, true
+		}
+	}
+	return shopComponent{}, false
+}
+
+// shopSelectRow builds the dropdown listing today's items (up to 25), optionally marking selectedID as active.
+func shopSelectRow(v game.ShopView, selectedID string) (discordgo.MessageComponent, bool) {
+	entries := shopAllEntries(v)
+	if len(entries) == 0 {
+		return nil, false
+	}
+	limit := min(len(entries), 25)
+	opts := make([]discordgo.SelectMenuOption, 0, limit)
+	for n, e := range entries[:limit] {
+		opts = append(opts, discordgo.SelectMenuOption{
+			Label:       shortChoice(fmt.Sprintf("#%d %s", n+1, e.Name)),
+			Value:       e.ID,
+			Description: shortChoice(msg.ShopOptionSummary(shopLineOf(e))),
+			Default:     e.ID == selectedID,
+		})
+	}
+	return discordgo.ActionsRow{
+		Components: []discordgo.MessageComponent{
+			discordgo.SelectMenu{
+				MenuType:    discordgo.StringSelectMenu,
+				CustomID:    shopPickID,
+				Placeholder: msg.ShopSelectPlaceholder,
+				Options:     opts,
+			},
+		},
+	}, true
+}
+
+func shopOverviewComponents(v game.ShopView) []discordgo.MessageComponent {
+	var rows []discordgo.MessageComponent
+	if sel, ok := shopSelectRow(v, ""); ok {
+		rows = append(rows, sel)
+	}
+	if v.Room.Next > 0 {
+		rows = append(rows, discordgo.ActionsRow{
+			Components: []discordgo.MessageComponent{
+				discordgo.Button{
+					Label:    msg.ShopButtonRoomLabel(v.Room.Next, v.Room.Price),
+					Style:    discordgo.PrimaryButton,
+					CustomID: shopRoomID,
+					Disabled: v.Coins < v.Room.Price,
+				},
+			},
+		})
+	}
+	return rows
+}
+
+func shopItemComponents(v game.ShopView, e game.ShopEntry) []discordgo.MessageComponent {
+	var rows []discordgo.MessageComponent
+	if sel, ok := shopSelectRow(v, e.ID); ok {
+		rows = append(rows, sel)
+	}
+	canBuy1 := e.Left != 0 && v.Coins >= e.Price
+	buttons := []discordgo.MessageComponent{
+		discordgo.Button{
+			Label:    msg.ShopButtonBuyLabel(1, e.Price),
+			Style:    discordgo.SuccessButton,
+			CustomID: shopBuyID(e.ID, 1),
+			Disabled: !canBuy1,
+		},
+	}
+	isStyle := e.Kind == catalog.Floor || e.Kind == catalog.Wall
+	if !isStyle && (e.Left < 0 || e.Left >= 5) {
+		buttons = append(buttons, discordgo.Button{
+			Label:    msg.ShopButtonBuyLabel(5, e.Price*5),
+			Style:    discordgo.SuccessButton,
+			CustomID: shopBuyID(e.ID, 5),
+			Disabled: v.Coins < e.Price*5,
+		})
+	}
+	buttons = append(buttons, discordgo.Button{
+		Label:    msg.ShopButtonBack,
+		Style:    discordgo.SecondaryButton,
+		CustomID: shopHomeID,
+	})
+	rows = append(rows, discordgo.ActionsRow{Components: buttons})
+	return rows
+}
+
+func findShopEntry(v game.ShopView, id string) (game.ShopEntry, bool) {
+	for _, e := range shopAllEntries(v) {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return game.ShopEntry{}, false
+}
+
+// onShopComponent handles select-menu picks and Buy / Back / Unlock Room buttons on the private shop embed.
+func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionCreate, sc shopComponent) {
+	log := r.log.With("component", "shop", "kind", sc.Kind)
+	defer recoverButton(s, i, log, msg.CommandFailed)
+	if r.deps.Game == nil {
+		_ = replyPrivate(s, i, msg.CommandFailed)
+		return
+	}
+	if ok, err := r.inGameChannel(s, i); !ok {
+		if err != nil {
+			log.Error("could not answer", "err", err)
+		}
+		return
+	}
+	user, ok := galihUser(s, i)
+	if !ok {
+		return
+	}
+
+	switch sc.Kind {
+	case shopActHome:
+		v, err := r.deps.Game.Shop(user)
+		if err != nil {
+			if e := shopFailure(s, i, user, "home", err); e != nil {
+				log.Error("could not load shop", "err", e)
+			}
+			return
+		}
+		embed, files := r.shopOverviewEmbed(i, v)
+		if err := updateEmbed(s, i, embed, files, shopOverviewComponents(v)); err != nil {
+			log.Error("could not update shop overview", "err", err)
+		}
+
+	case shopActPick:
+		vals := i.MessageComponentData().Values
+		if len(vals) == 0 {
+			_ = replyPrivate(s, i, msg.GalihBadInput)
+			return
+		}
+		v, err := r.deps.Game.Shop(user)
+		if err != nil {
+			if e := shopFailure(s, i, user, "pick", err); e != nil {
+				log.Error("could not load shop", "err", e)
+			}
+			return
+		}
+		entry, found := findShopEntry(v, vals[0])
+		if !found {
+			_ = shopFailure(s, i, user, "pick", game.ErrNotForSale)
+			return
+		}
+		embed, files := r.shopItemEmbed(i, v, entry, "", v.Settled)
+		if err := updateEmbed(s, i, embed, files, shopItemComponents(v, entry)); err != nil {
+			log.Error("could not update shop item", "err", err)
+		}
+
+	case shopActBuy:
+		res, err := r.deps.Game.Buy(user, sc.Item, sc.Count)
+		if err != nil {
+			if e := shopFailure(s, i, user, "buy", err); e != nil {
+				log.Error("could not buy item", "err", e)
+			}
+			return
+		}
+		v, err := r.deps.Game.Shop(user)
+		if err != nil {
+			embed, files := r.shopBoughtEmbed(i, res)
+			if uerr := updateEmbed(s, i, embed, files, []discordgo.MessageComponent{}); uerr != nil {
+				log.Error("could not update shop buy fallback", "err", uerr)
+			}
+			return
+		}
+		notice := msg.ShopBought(res.Name, res.Count, res.Spent, res.Coins, res.Left, nil)
+		if entry, found := findShopEntry(v, sc.Item); found {
+			embed, files := r.shopItemEmbed(i, v, entry, notice, res.Settled)
+			if err := updateEmbed(s, i, embed, files, shopItemComponents(v, entry)); err != nil {
+				log.Error("could not update shop after buy", "err", err)
+			}
+			return
+		}
+		embed, files := r.shopBoughtEmbed(i, res)
+		if err := updateEmbed(s, i, embed, files, shopOverviewComponents(v)); err != nil {
+			log.Error("could not update shop receipt", "err", err)
+		}
+
+	case shopActRoom:
+		res, err := r.deps.Game.UnlockRoom(user)
+		if err != nil {
+			if e := shopFailure(s, i, user, "room", err); e != nil {
+				log.Error("could not unlock room", "err", e)
+			}
+			return
+		}
+		embed, files := shopRoomEmbed(i, res)
+		backRow := []discordgo.MessageComponent{
+			discordgo.ActionsRow{
+				Components: []discordgo.MessageComponent{
+					discordgo.Button{Label: msg.ShopButtonBack, Style: discordgo.SecondaryButton, CustomID: shopHomeID},
+				},
+			},
+		}
+		if err := updateEmbed(s, i, embed, files, backRow); err != nil {
+			log.Error("could not update shop room unlock", "err", err)
+		}
+	}
 }

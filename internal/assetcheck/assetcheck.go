@@ -102,6 +102,38 @@ func checkTuning(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
 			rep.Errors = append(rep.Errors, fmt.Sprintf("%s: a live food with no bond points; add it under \"foods\" in tuning.json", it.ID))
 		}
 	}
+	checkShop(tn, cat, rep)
+}
+
+// checkShop compares the shop's numbers with the catalog: what is always for sale must be a live food that names the shop as a source,
+// every price must belong to a real item, and the daily stock needs enough items to fill its slots.
+func checkShop(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
+	for _, id := range tn.Shop.Always {
+		it, ok := cat.Get(id)
+		switch {
+		case !ok:
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: shop.always has %q, which is not in catalog.json", id))
+		case it.Kind != catalog.Food:
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: shop.always has %q, a %s; only food is sold every day (the rest rotates)", id, it.Kind))
+		case it.Status != catalog.Live:
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: shop.always has %q, which is %s in the catalog", id, it.Status))
+		case !it.HasSource(catalog.Shop):
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: shop.always has %q, but its catalog sources do not include \"shop\"", id))
+		}
+	}
+	for id := range tn.Shop.Overrides {
+		if _, ok := cat.Get(id); !ok {
+			rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: shop.price_overrides has %q, which is not in catalog.json", id))
+		}
+	}
+	for _, it := range cat.Live(catalog.Food) {
+		if it.HasSource(catalog.Shop) && !slices.Contains(tn.Shop.Always, it.ID) {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s: a live food from the shop that shop.always does not list, so nobody can buy it", it.ID))
+		}
+	}
+	if n := len(cat.Rotating()); n < tn.Shop.Slots {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("the shop has %d slots but only %d items can rotate through them; the shop will show %d", tn.Shop.Slots, n, n))
+	}
 }
 
 // crossCheck compares the pictures with the catalog.

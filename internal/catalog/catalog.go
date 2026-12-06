@@ -1,4 +1,4 @@
-// Package catalog is the list of every item in the game: Galih variants, floor styles, wall styles, furniture, wall decor and food.
+// Package catalog is the list of every item in the game: Galih variants, floor styles, wall styles, furniture, wall decor, food and tokens.
 //
 // The list lives in a file (assets/catalog.json), never in code, so adding an item is adding a line there and a picture next to it.
 // A player's save refers to items only by their ID, which is why an ID can never change once the game has launched.
@@ -32,6 +32,8 @@ const (
 	WallDecor Kind = "wall_decor"
 	// Food is eaten by Galih to raise bond. It has no picture of its own yet (an icon or emoji is shown), so it has no folder in assets/.
 	Food Kind = "food"
+	// Token is something the game itself hands out and takes back, such as a gacha pull. Like food it has no folder in assets/.
+	Token Kind = "token"
 )
 
 // Rarity has three tiers. Special items come only from events and the stream.
@@ -172,6 +174,7 @@ var kindInfo = map[Kind]struct{ Prefix, Folder string }{
 	Furniture: {"furniture_", "furniture"},
 	WallDecor: {"decor_", "wall_decor"},
 	Food:      {"food_", ""},
+	Token:     {"token_", ""},
 }
 
 // Folder is the assets folder that holds the pictures of a kind ("" for a kind with no pictures, or an unknown kind).
@@ -378,6 +381,22 @@ func (c *Catalog) Starters(k Kind) []Item {
 	var out []Item
 	for _, it := range c.Live(k) {
 		if it.HasSource(Starter) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// Rotating lists the live items the shop can put in its daily stock: floor styles, wall styles, furniture and wall decor that name "shop" as a source, in file order.
+// (Food is sold every day without limit, so it is not here, and a Galih or a token is never sold.)
+func (c *Catalog) Rotating() []Item {
+	var out []Item
+	for _, it := range c.items {
+		if it.Status != Live || !it.HasSource(Shop) {
+			continue
+		}
+		switch it.Kind {
+		case Floor, Wall, Furniture, WallDecor:
 			out = append(out, it)
 		}
 	}

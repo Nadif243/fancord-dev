@@ -98,6 +98,8 @@ type Today struct {
 	Day   string `json:"day,omitempty"`
 	Care  int    `json:"care,omitempty"`  // how many times "care all" was pressed
 	Train int    `json:"train,omitempty"` // how many instant trainings were done
+	// Bought is how many copies of each rotating shop item were bought today (item ID -> copies), which is what keeps a day's stock limited.
+	Bought map[string]int `json:"bought,omitempty"`
 }
 
 // Claims are the last day or week each reward was taken, so a button pressed twice pays once.
@@ -200,6 +202,11 @@ func (p Player) Validate() error {
 	}
 	if p.Today.Care < 0 || p.Today.Train < 0 {
 		add("negative daily counts")
+	}
+	for id, n := range p.Today.Bought {
+		if id == "" || n <= 0 {
+			add("today's purchases have %q x %d", id, n)
+		}
 	}
 	for k, n := range p.Achievements {
 		if n < 0 {
@@ -317,6 +324,9 @@ func (p Player) Clone() Player {
 	c.Inventory = cloneMap(p.Inventory)
 	c.Achievements = cloneMap(p.Achievements)
 	c.Pity = cloneMap(p.Pity)
+	if p.Today.Bought != nil {
+		c.Today.Bought = cloneMap(p.Today.Bought)
+	}
 	c.Rooms = make([]Room, len(p.Rooms))
 	for i, r := range p.Rooms {
 		c.Rooms[i] = r

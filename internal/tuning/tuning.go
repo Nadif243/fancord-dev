@@ -78,6 +78,26 @@ type Training struct {
 	Heavy         Heavy   `json:"heavy"`
 }
 
+// ExtraRooms is how many rooms the shop sells: every player starts with one, and the game allows four.
+const ExtraRooms = 3
+
+// Shop is what the shop sells and for how much. Most of it rotates: every day a few chosen items are for sale, the same for everybody,
+// and each player may buy only a few of each (so nobody has to be quick, and nobody can empty it for others).
+type Shop struct {
+	// Slots is how many rotating items are for sale each day.
+	Slots int `json:"slots"`
+	// Stock is how many copies of one rotating item a player may buy in a day, by rarity ("common", "rare").
+	Stock map[string]int `json:"stock"`
+	// Prices is the price in coins of one item, by rarity.
+	Prices map[string]int `json:"prices"`
+	// Overrides gives single items a price of their own (the foods, for example).
+	Overrides map[string]int `json:"price_overrides,omitempty"`
+	// Always lists the items that are for sale every day with no limit (food).
+	Always []string `json:"always"`
+	// Rooms is the price of the second, the third and the fourth room, in that order.
+	Rooms []int `json:"rooms"`
+}
+
 // Tuning is the whole file.
 type Tuning struct {
 	Version int `json:"version"`
@@ -91,6 +111,7 @@ type Tuning struct {
 	Care   Care           `json:"care"`
 	Bond   Bond           `json:"bond"`
 	Train  Training       `json:"training"`
+	Shop   Shop           `json:"shop"`
 }
 
 // Parse reads and checks the file. It reports every problem it finds, so one run shows everything to fix.
@@ -190,8 +211,73 @@ func (t *Tuning) check() []string {
 	if tr.Heavy.Gain < tr.Instant.Gain {
 		add("training.heavy.gain %d is below training.instant.gain %d; heavy training must give a bit more", tr.Heavy.Gain, tr.Instant.Gain)
 	}
+	t.checkShop(inRange, add)
 	slices.Sort(bad)
 	return bad
+}
+
+// shopRarities are the rarities the shop can sell: a special item comes only from events and the stream.
+var shopRarities = []string{"common", "rare"}
+
+func (t *Tuning) checkShop(inRange func(string, int, int, int), add func(string, ...any)) {
+	sh := t.Shop
+	inRange("shop.slots", sh.Slots, 1, 12)
+	for _, kind := range []struct {
+		name string
+		m    map[string]int
+		hi   int
+	}{{"shop.stock", sh.Stock, 20}, {"shop.prices", sh.Prices, 1000000}} {
+		for _, r := range shopRarities {
+			v, ok := kind.m[r]
+			if !ok {
+				add("%s has no %q entry", kind.name, r)
+				continue
+			}
+			inRange(kind.name+"."+r, v, 1, kind.hi)
+		}
+		for r := range kind.m {
+			if !slices.Contains(shopRarities, r) {
+				add("%s.%s: the shop sells only common and rare items", kind.name, r)
+			}
+		}
+	}
+	if sh.Prices["rare"] < sh.Prices["common"] {
+		add("shop.prices: a rare item (%d) costs less than a common one (%d)", sh.Prices["rare"], sh.Prices["common"])
+	}
+	for id, price := range sh.Overrides {
+		if id == "" {
+			add("shop.price_overrides has an empty item ID")
+		}
+		inRange("shop.price_overrides."+id, price, 1, 1000000)
+	}
+	seen := map[string]bool{}
+	for _, id := range sh.Always {
+		switch {
+		case id == "":
+			add("shop.always has an empty item ID")
+		case seen[id]:
+			add("shop.always lists %q twice", id)
+		}
+		seen[id] = true
+	}
+	if len(sh.Rooms) != ExtraRooms {
+		add("shop.rooms has %d prices; it needs %d (rooms 2, 3 and 4)", len(sh.Rooms), ExtraRooms)
+	}
+	for i, price := range sh.Rooms {
+		inRange(fmt.Sprintf("shop.rooms[%d]", i), price, 1, 10000000)
+		if i > 0 && price <= sh.Rooms[i-1] {
+			add("shop.rooms[%d] is %d, not more than the room before it (%d): each room must cost more", i, price, sh.Rooms[i-1])
+		}
+	}
+}
+
+// Price is what one item costs: its own price when it has one, otherwise the price of its rarity. ok is false when neither exists (a rarity the shop does not sell).
+func (t *Tuning) Price(id, rarity string) (price int, ok bool) {
+	if p, has := t.Shop.Overrides[id]; has {
+		return p, true
+	}
+	price, ok = t.Shop.Prices[rarity]
+	return price, ok
 }
 
 // BondNeed is the progress needed to go from bond level `level` to the next one.

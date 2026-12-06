@@ -23,5 +23,14 @@
     "cap_per_bond_level": 2,
     "instant": { "gain": 1, "per_day": 3, "coins": 3 },
     "heavy":   { "gain": 2, "hours": 6, "coins": 8 }
+  },
+
+  "shop": {
+  "slots": 5,
+  "stock": { "common": 2, "rare": 1 },
+  "prices": { "common": 60, "rare": 180 },
+  "price_overrides": { "food_berry": 8, "food_fish_cake": 20 },
+  "always": ["food_berry", "food_fish_cake"],
+  "rooms": [400, 900, 1600]
   }
 }

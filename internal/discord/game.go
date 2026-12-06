@@ -36,6 +36,12 @@ type GameService interface {
 	Unhang(userID string, index int, wall string, x, y int) (game.RoomResult, error)
 	Unplaced(userID string, kind catalog.Kind) ([]game.OwnedItem, error)
 	Styles(userID string, kind catalog.Kind) ([]game.OwnedItem, error)
+
+	// the shop (see shop.go in the game package)
+	Shop(userID string) (game.ShopView, error)
+	ForSale(userID string) ([]game.ShopEntry, error)
+	Buy(userID, item string, count int) (game.BuyResult, error)
+	UnlockRoom(userID string) (game.UnlockResult, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.

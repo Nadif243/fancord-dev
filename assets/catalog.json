@@ -25,6 +25,8 @@
 
     { "id": "decor_poster_galih", "kind": "wall_decor", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop", "gacha"] },
     { "id": "decor_wide_shelf",   "kind": "wall_decor", "footprint": { "w": 2, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop"] },
-    { "id": "decor_banner_tall",  "kind": "wall_decor", "footprint": { "w": 1, "d": 2 }, "rarity": "rare",   "status": "live", "sources": ["gacha"] }
+    { "id": "decor_banner_tall",  "kind": "wall_decor", "footprint": { "w": 1, "d": 2 }, "rarity": "rare",   "status": "live", "sources": ["gacha"] },
+
+    { "id": "token_pull", "kind": "token", "rarity": "common", "status": "live", "sources": ["reward"] }
   ]
 }

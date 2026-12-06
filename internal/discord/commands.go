@@ -224,6 +224,7 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 	}
 	if deps.Game != nil {
 		r.addRoom()
+		r.addShop()
 	}
 
 	// /devrecap posts a past week's recap here, so the layout can be judged without waiting for Sunday.

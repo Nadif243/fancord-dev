@@ -37,6 +37,31 @@ const (
 	DevClockBadForward         = "Waktu game hanya bisa dimajukan 1 menit sampai 400 hari sekali jalan, dan paling banyak 400 hari dari jam asli."
 	DevClockResetDone          = "Waktu game kembali ke waktu asli. Pemain yang sudah mengambil hadiah pada hari yang dimajukan harus menunggu sampai tanggal asli menyusul."
 	devClockWarning            = "Ini waktu game untuk semua pemain; pakai hanya di bot uji coba."
+
+	// Embed titles, labels, and footers for /galih.
+	GalihStartHeader     = "Selamat Datang"
+	GalihStartTitle      = "Petualangan Galih Dimulai!"
+	GalihStartFooter     = "Mulai dengan /galih status, /galih daily, dan /room view."
+	GalihStatusHeader    = "Status Galih"
+	GalihStatusFooter    = "Pakai /galih daily, /galih care, /galih train, atau /room view."
+	GalihDailyHeader     = "Hadiah Harian"
+	GalihWeeklyHeader    = "Hadiah Mingguan"
+	GalihCareHeader      = "Perawatan Galih"
+	GalihTrainHeader     = "Latihan Galih"
+	GalihErrorHeader     = "Galih"
+	GalihFieldCoins      = "Koin"
+	GalihFieldFrags      = "Pecahan"
+	GalihFieldStreak     = "Streak"
+	GalihFieldClaims     = "Harian / Mingguan"
+	GalihFieldCare       = "Perawatan"
+	GalihFieldTrain      = "Latihan Instan"
+	GalihFieldFoods      = "Makanan"
+	GalihFieldExtracts   = "Item Ekstrak"
+	GalihFieldReward     = "Hadiah"
+	GalihFieldCareResult = "Hasil Perawatan"
+	GalihFieldStat       = "Kemampuan"
+	GalihFieldUntil      = "Selesai"
+	GalihFieldLeft       = "Sisa Hari Ini"
 )
 
 // StatLabel is the name of a stat as players see it.
@@ -396,4 +421,105 @@ func DevClockNow(now time.Time, offset time.Duration) string {
 // DevClockMoved answers /devclock forward.
 func DevClockMoved(by time.Duration, now time.Time) string {
 	return "Jam game maju " + loopDuration(by) + ". Sekarang: **" + gameTime(now) + "**. " + devClockWarning
+}
+
+// ---- embed helpers ----
+
+// GalihDiscordStamp formats a Discord relative + clock timestamp for embed fields.
+func GalihDiscordStamp(t time.Time) string { return discordStamp(t) }
+
+// GalihStatusOfferBanner is the alert shown at the top of /galih status when a Galih waits for a decision.
+func GalihStatusOfferBanner(offer string) string {
+	return fmt.Sprintf("Galih **%s** menunggu keputusanmu di `/galih offer`.", escape(offer))
+}
+
+// GalihStreakText formats the streak count for an inline status field.
+func GalihStreakText(streak int) string {
+	if streak > 0 {
+		return fmt.Sprintf("%d hari", streak)
+	}
+	return "Belum ada"
+}
+
+// GalihClaimsText formats daily and weekly claim readiness for an inline status field.
+func GalihClaimsText(dailyReady, weeklyReady bool) string {
+	short := func(b bool) string {
+		if b {
+			return "Siap"
+		}
+		return "Sudah"
+	}
+	return short(dailyReady) + " / " + short(weeklyReady)
+}
+
+// GalihSlotFieldName is the field title for one Galih in /galih status.
+func GalihSlotFieldName(g StatusGalih) string {
+	return fmt.Sprintf("%d. %s · Ikatan %s", g.Slot+1, g.Name, bondText(g.Level, g.Progress, g.Need))
+}
+
+// GalihSlotFieldValue is the stats, training cap, and active heavy training line for one Galih in /galih status.
+func GalihSlotFieldValue(g StatusGalih) string {
+	parts := make([]string, 0, len(g.Stats))
+	for _, s := range g.Stats {
+		p := fmt.Sprintf("%s **%d**", s.Label, s.Base+s.Trained)
+		if s.Trained > 0 {
+			p += fmt.Sprintf(" (+%d)", s.Trained)
+		}
+		parts = append(parts, p)
+	}
+	var b strings.Builder
+	b.WriteString(strings.Join(parts, " · "))
+	fmt.Fprintf(&b, "\nBatas latihan: +%d per kemampuan", g.Cap)
+	if g.Training != "" {
+		fmt.Fprintf(&b, "\nLatihan berat: **%s**, selesai %s", g.Training, discordStamp(g.Until))
+	}
+	return b.String()
+}
+
+// GalihFoodsField formats the player's food inventory for an embed field.
+func GalihFoodsField(foods []StatusFood) string {
+	if len(foods) == 0 {
+		return "Belum punya"
+	}
+	items := make([]string, 0, len(foods))
+	for _, f := range foods {
+		items = append(items, fmt.Sprintf("%d× %s", f.Count, escape(f.Name)))
+	}
+	return strings.Join(items, " · ")
+}
+
+// GalihExtractsField formats extracted-stat items for an embed field, staying safely within Discord's 1024-char field limit.
+func GalihExtractsField(items [][]StatPart) string {
+	return strings.TrimSpace(extractLines(items, 950))
+}
+
+// GalihCareLines formats the per-Galih outcomes of one care round for an embed field, and reports whether any Galih ran out of food.
+func GalihCareLines(c Care) (lines string, foodGone bool) {
+	var b strings.Builder
+	for _, g := range c.Galih {
+		if g.Food == "" {
+			foodGone = true
+			fmt.Fprintf(&b, "• **%s** minum air", escape(g.Galih))
+		} else {
+			fmt.Fprintf(&b, "• **%s** makan %s", escape(g.Galih), escape(g.Food))
+		}
+		fmt.Fprintf(&b, " (+%d) · %s", g.Points, bondText(g.Level, g.Progress, g.Need))
+		if g.LevelsGained > 0 {
+			b.WriteString(" · **naik level!**")
+		}
+		if g.Decayed > 0 {
+			fmt.Fprintf(&b, " · -%d ikatan", g.Decayed)
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n"), foodGone
+}
+
+// GalihCareBanner is the short summary line above the care result fields.
+func GalihCareBanner(round int, foodGone bool) string {
+	s := fmt.Sprintf("Perawatan ke-%d selesai!", round)
+	if foodGone {
+		s += "\n" + galihFoodGone
+	}
+	return s
 }

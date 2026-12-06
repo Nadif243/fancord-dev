@@ -131,13 +131,22 @@ func shortChoice(s string) string {
 
 func (r *Router) gameChannel() string { return current(r.deps.GameChannel) }
 
+// galihErrorEmbed builds a consistent private rust-red error embed for /galih refusals.
+func galihErrorEmbed(i *discordgo.InteractionCreate, text string) *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihErrorHeader),
+		Description: text,
+		Color:       colorError,
+	}
+}
+
 // inGameChannel checks that a command was used in the game channel. When it was not, the answer ("set up the channel" or "go to #channel") has already been sent, and ok is false.
 func (r *Router) inGameChannel(s *discordgo.Session, i *discordgo.InteractionCreate) (ok bool, err error) {
 	switch ch := r.gameChannel(); {
 	case ch == "":
-		return false, replyPrivate(s, i, msg.GalihNoChannel)
+		return false, replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihNoChannel))
 	case i.ChannelID != ch:
-		return false, replyPrivate(s, i, msg.GalihWrongChannel(ch))
+		return false, replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihWrongChannel(ch)))
 	}
 	return true, nil
 }
@@ -179,24 +188,21 @@ func (r *Router) handleGalihStart(s *discordgo.Session, i *discordgo.Interaction
 	started, err := r.deps.Game.Start(user, variant)
 	switch {
 	case errors.Is(err, game.ErrUnknownVariant):
-		return replyPrivate(s, i, msg.GalihUnknown)
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihUnknown))
 	case errors.Is(err, player.ErrCorrupt):
-		_ = replyPrivate(s, i, msg.GalihSaveDamage)
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihSaveDamage))
 		return fmt.Errorf("galih start for %s: %w", user, err)
 	case errors.Is(err, player.ErrTooNew):
-		_ = replyPrivate(s, i, msg.GalihTooNew)
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihTooNew))
 		return fmt.Errorf("galih start for %s: %w", user, err)
 	case err != nil:
-		_ = replyPrivate(s, i, msg.GalihSaveFailed)
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihSaveFailed))
 		return fmt.Errorf("galih start for %s: %w", user, err)
 	case !started.Created:
-		return replyPrivate(s, i, msg.GalihAlready(started.GalihName))
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihAlready(started.GalihName)))
 	}
-	text := msg.GalihStarted(started.GalihName, started.ItemName)
-	if started.Picture == nil {
-		return reply(s, i, text+"\n"+msg.GalihNoPicture) // the start already counted; only the picture is missing
-	}
-	return replyFile(s, i, text, "room.png", started.Picture)
+	embed, files := r.galihStartEmbed(i, started)
+	return replyEmbed(s, i, embed, false, files, nil)
 }
 
 // replyFile answers publicly with text and one picture. It can never ping anyone.
@@ -213,29 +219,28 @@ func replyFile(s *discordgo.Session, i *discordgo.InteractionCreate, content, na
 
 // ---- the daily loop ----
 
-// galihSay answers a /galih command: in front of everybody only when the command is on the public list and it really did something.
-func galihSay(s *discordgo.Session, i *discordgo.InteractionCreate, command string, happened bool, text string) error {
-	if happened && publicAnswers[command] {
-		return reply(s, i, text)
-	}
-	return replyPrivate(s, i, text)
+// galihSayEmbed answers a /galih command with an embed: public only when the command is on the public list and it really did something.
+func galihSayEmbed(s *discordgo.Session, i *discordgo.InteractionCreate, command string, happened bool, embed *discordgo.MessageEmbed, files []embedFile) error {
+	private := !(happened && publicAnswers[command])
+	return replyEmbed(s, i, embed, private, files, nil)
 }
 
-// galihFailure answers a game error with the right private text. slot is the Galih the player asked for, counted from 1 (0 when the command has none). It returns an error to log only when something is really wrong (a damaged or unsaveable record), not for things the player can fix.
+// galihFailure answers a game error with a private error embed. slot is the Galih the player asked for, counted from 1 (0 when the command has none).
+// It returns an error to log only when something is really wrong (a damaged or unsaveable record), not for things the player can fix.
 func galihFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, what string, slot int, err error) error {
 	switch {
 	case errors.Is(err, game.ErrNotStarted):
-		return replyPrivate(s, i, msg.GalihNotStarted)
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihNotStarted))
 	case errors.Is(err, game.ErrNoSuchGalih) && slot > 0:
-		return replyPrivate(s, i, msg.GalihNoSuchGalih(slot))
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihNoSuchGalih(slot)))
 	case errors.Is(err, game.ErrBadInput):
-		return replyPrivate(s, i, msg.GalihBadInput)
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
 	case errors.Is(err, player.ErrCorrupt):
-		_ = replyPrivate(s, i, msg.GalihSaveDamage)
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihSaveDamage))
 	case errors.Is(err, player.ErrTooNew):
-		_ = replyPrivate(s, i, msg.GalihTooNew)
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihTooNew))
 	default:
-		_ = replyPrivate(s, i, msg.GalihSaveFailed)
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihSaveFailed))
 	}
 	return fmt.Errorf("galih %s for %s: %w", what, user, err)
 }
@@ -259,7 +264,8 @@ func (r *Router) handleGalihStatus(s *discordgo.Session, i *discordgo.Interactio
 	if err != nil {
 		return galihFailure(s, i, user, "status", 0, err)
 	}
-	return galihSay(s, i, "status", true, msg.GalihStatus(statusText(v), collectedText(v.Settled)))
+	embed, files := r.galihStatusEmbed(i, v)
+	return galihSayEmbed(s, i, "status", true, embed, files)
 }
 
 func (r *Router) handleGalihDaily(s *discordgo.Session, i *discordgo.InteractionCreate) error {
@@ -271,8 +277,8 @@ func (r *Router) handleGalihDaily(s *discordgo.Session, i *discordgo.Interaction
 	if err != nil {
 		return galihFailure(s, i, user, "daily", 0, err)
 	}
-	reward := msg.Reward{Claimed: res.Claimed, Streak: res.Streak, StreakLost: res.StreakLost, Coins: res.Coins, FoodName: res.FoodName, FoodCount: res.FoodCount}
-	return galihSay(s, i, "daily", res.Claimed, msg.GalihDaily(reward, collectedText(res.Settled)))
+	embed, files := r.galihDailyEmbed(i, res)
+	return galihSayEmbed(s, i, "daily", res.Claimed, embed, files)
 }
 
 func (r *Router) handleGalihWeekly(s *discordgo.Session, i *discordgo.InteractionCreate) error {
@@ -284,8 +290,8 @@ func (r *Router) handleGalihWeekly(s *discordgo.Session, i *discordgo.Interactio
 	if err != nil {
 		return galihFailure(s, i, user, "weekly", 0, err)
 	}
-	reward := msg.Reward{Claimed: res.Claimed, Coins: res.Coins, FoodName: res.FoodName, FoodCount: res.FoodCount}
-	return galihSay(s, i, "weekly", res.Claimed, msg.GalihWeekly(reward, collectedText(res.Settled)))
+	embed, files := r.galihWeeklyEmbed(i, res)
+	return galihSayEmbed(s, i, "weekly", res.Claimed, embed, files)
 }
 
 func (r *Router) handleGalihCare(s *discordgo.Session, i *discordgo.InteractionCreate) error {
@@ -297,7 +303,8 @@ func (r *Router) handleGalihCare(s *discordgo.Session, i *discordgo.InteractionC
 	if err != nil {
 		return galihFailure(s, i, user, "care", 0, err)
 	}
-	return galihSay(s, i, "care", res.Done, msg.GalihCare(careText(res), collectedText(res.Settled)))
+	embed, files := r.galihCareEmbed(i, res)
+	return galihSayEmbed(s, i, "care", res.Done, embed, files)
 }
 
 func (r *Router) handleGalihTrain(s *discordgo.Session, i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) error {
@@ -315,14 +322,213 @@ func (r *Router) handleGalihTrain(s *discordgo.Session, i *discordgo.Interaction
 		}
 	}
 	if slot < 1 {
-		return replyPrivate(s, i, msg.GalihBadInput)
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
 	}
 	res, err := r.deps.Game.Train(user, slot-1, stat, heavy)
 	if err != nil {
 		return galihFailure(s, i, user, "train", slot, err)
 	}
 	happened := res.Outcome == game.Trained || res.Outcome == game.HeavyStarted
-	return galihSay(s, i, "train", happened, msg.GalihTrain(trainText(res), collectedText(res.Settled)))
+	embed, files := r.galihTrainEmbed(i, res)
+	return galihSayEmbed(s, i, "train", happened, embed, files)
+}
+
+// ---- embed builders for /galih ----
+
+func (r *Router) galihStartEmbed(i *discordgo.InteractionCreate, started game.Started) (*discordgo.MessageEmbed, []embedFile) {
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihStartHeader),
+		Title:       msg.GalihStartTitle,
+		Description: msg.GalihStarted(started.GalihName, started.ItemName),
+		Color:       colorGalih,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.GalihStartFooter},
+	}
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", started.Picture); ok {
+		files = append(files, f)
+	} else {
+		embed.Description += "\n" + msg.GalihNoPicture
+	}
+	if r.deps.Game != nil && len(started.Player.Galih) > 0 {
+		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(started.Player.Galih[0].Variant)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+func (r *Router) galihStatusEmbed(i *discordgo.InteractionCreate, v game.StatusView) (*discordgo.MessageEmbed, []embedFile) {
+	st := statusText(v)
+	color := colorGalih
+	desc := ""
+	if st.Offer != "" {
+		color = colorWarn
+		desc = msg.GalihStatusOfferBanner(st.Offer)
+	}
+	fields := []*discordgo.MessageEmbedField{
+		{Name: msg.GalihFieldCoins, Value: fmt.Sprintf("%d", st.Coins), Inline: true},
+		{Name: msg.GalihFieldFrags, Value: fmt.Sprintf("%d", st.Fragments), Inline: true},
+		{Name: msg.GalihFieldStreak, Value: msg.GalihStreakText(st.Streak), Inline: true},
+		{Name: msg.GalihFieldClaims, Value: msg.GalihClaimsText(st.DailyReady, st.WeeklyReady), Inline: true},
+		{Name: msg.GalihFieldCare, Value: fmt.Sprintf("%dx", st.CareLeft), Inline: true},
+		{Name: msg.GalihFieldTrain, Value: fmt.Sprintf("%dx", st.TrainLeft), Inline: true},
+	}
+	for _, g := range st.Galih {
+		fields = append(fields, &discordgo.MessageEmbedField{
+			Name:  msg.GalihSlotFieldName(g),
+			Value: msg.GalihSlotFieldValue(g),
+		})
+	}
+	if ex := msg.GalihExtractsField(st.Extracts); ex != "" {
+		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.GalihFieldExtracts, Value: ex})
+	}
+	fields = append(fields, &discordgo.MessageEmbedField{
+		Name:  msg.GalihFieldFoods,
+		Value: msg.GalihFoodsField(st.Foods),
+	})
+	if s := msg.RoomSettled(collectedText(v.Settled)); s != "" {
+		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihStatusHeader),
+		Description: desc,
+		Color:       color,
+		Fields:      fields,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.GalihStatusFooter},
+	}
+	var files []embedFile
+	if r.deps.Game != nil && len(v.Galih) > 0 {
+		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(v.Galih[0].Variant)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+func (r *Router) galihDailyEmbed(i *discordgo.InteractionCreate, res game.DailyResult) (*discordgo.MessageEmbed, []embedFile) {
+	reward := msg.Reward{Claimed: res.Claimed, Streak: res.Streak, StreakLost: res.StreakLost, Coins: res.Coins, FoodName: res.FoodName, FoodCount: res.FoodCount}
+	color := colorGalih
+	if !res.Claimed {
+		color = colorWarn
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihDailyHeader),
+		Description: msg.GalihDaily(reward, nil),
+		Color:       color,
+	}
+	if res.Claimed {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.GalihFieldCoins, Value: fmt.Sprintf("+%d", res.Coins), Inline: true})
+		if res.FoodName != "" && res.FoodCount > 0 {
+			embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.GalihFieldFoods, Value: fmt.Sprintf("+%d %s", res.FoodCount, res.FoodName), Inline: true})
+		}
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.GalihFieldStreak, Value: msg.GalihStreakText(res.Streak), Inline: true})
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil && res.Claimed && res.Food != "" {
+		if f, ok := attachThumb(embed, "food.png", r.deps.Game.ItemPreview(res.Food)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+func (r *Router) galihWeeklyEmbed(i *discordgo.InteractionCreate, res game.WeeklyResult) (*discordgo.MessageEmbed, []embedFile) {
+	reward := msg.Reward{Claimed: res.Claimed, Coins: res.Coins, FoodName: res.FoodName, FoodCount: res.FoodCount}
+	color := colorGalih
+	if !res.Claimed {
+		color = colorWarn
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihWeeklyHeader),
+		Description: msg.GalihWeekly(reward, nil),
+		Color:       color,
+	}
+	if res.Claimed {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.GalihFieldCoins, Value: fmt.Sprintf("+%d", res.Coins), Inline: true})
+		if res.FoodName != "" && res.FoodCount > 0 {
+			embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.GalihFieldFoods, Value: fmt.Sprintf("+%d %s", res.FoodCount, res.FoodName), Inline: true})
+		}
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil && res.Claimed && res.Food != "" {
+		if f, ok := attachThumb(embed, "food.png", r.deps.Game.ItemPreview(res.Food)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+func (r *Router) galihCareEmbed(i *discordgo.InteractionCreate, res game.CareResult) (*discordgo.MessageEmbed, []embedFile) {
+	c := careText(res)
+	embed := &discordgo.MessageEmbed{
+		Author: embedAuthor(i, msg.GalihCareHeader),
+		Color:  colorGalih,
+	}
+	if !res.Done {
+		embed.Color = colorWarn
+		embed.Description = msg.GalihCareAllUsed
+	} else {
+		lines, foodGone := msg.GalihCareLines(c)
+		embed.Description = msg.GalihCareBanner(res.Round, foodGone)
+		embed.Fields = []*discordgo.MessageEmbedField{
+			{Name: msg.GalihFieldReward, Value: fmt.Sprintf("+%d koin", res.Coins), Inline: true},
+			{Name: msg.GalihFieldLeft, Value: fmt.Sprintf("%dx", res.RoundsLeft), Inline: true},
+			{Name: msg.GalihFieldCareResult, Value: lines},
+		}
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil && res.Done && len(res.Galih) > 0 {
+		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Galih[0].Variant)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+func (r *Router) galihTrainEmbed(i *discordgo.InteractionCreate, res game.TrainResult) (*discordgo.MessageEmbed, []embedFile) {
+	happened := res.Outcome == game.Trained || res.Outcome == game.HeavyStarted
+	color := colorGalih
+	if !happened {
+		color = colorWarn
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihTrainHeader),
+		Description: msg.GalihTrain(trainText(res), nil),
+		Color:       color,
+	}
+	switch res.Outcome {
+	case game.Trained:
+		embed.Fields = []*discordgo.MessageEmbedField{
+			{Name: msg.GalihFieldStat, Value: fmt.Sprintf("%s +%d (%d/%d)", msg.StatLabel(res.Stat), res.Gained, res.Value, res.Cap), Inline: true},
+			{Name: msg.GalihFieldReward, Value: fmt.Sprintf("+%d koin", res.Coins), Inline: true},
+			{Name: msg.GalihFieldTrain, Value: fmt.Sprintf("%dx tersisa", res.Left), Inline: true},
+		}
+	case game.HeavyStarted:
+		embed.Fields = []*discordgo.MessageEmbedField{
+			{Name: msg.GalihFieldStat, Value: msg.StatLabel(res.Stat), Inline: true},
+			{Name: msg.GalihFieldUntil, Value: msg.GalihDiscordStamp(res.Until), Inline: true},
+		}
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil && res.Slot >= 0 && res.Slot < len(res.Player.Galih) {
+		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Player.Galih[res.Slot].Variant)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
 }
 
 // intOption reads a whole-number option. A value that is not a number reads as 0 (the library's own reader would panic instead).

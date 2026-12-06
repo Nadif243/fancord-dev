@@ -2,6 +2,7 @@ package discord
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -53,13 +54,15 @@ func (r *Router) handleGacha(s *discordgo.Session, i *discordgo.InteractionCreat
 		if err != nil {
 			return gachaFailure(s, i, user, "info", err)
 		}
-		return replyPrivate(s, i, msg.GachaInfo(gachaText(v), collectedText(v.Settled)))
+		embed, files := r.gachaInfoEmbed(i, v)
+		return replyEmbed(s, i, embed, true, files, nil)
 	case "pull":
 		res, err := r.deps.Game.Pull(user, optValue(opts[0].Options, "pay"))
 		if err != nil {
 			return gachaFailure(s, i, user, "pull", err)
 		}
-		return reply(s, i, msg.GachaPulled(pullText(res), collectedText(res.Settled)))
+		embed, files := r.gachaPullEmbed(i, res)
+		return replyEmbed(s, i, embed, false, files, nil)
 	case "craft":
 		count := 1
 		for _, o := range opts[0].Options {
@@ -71,12 +74,13 @@ func (r *Router) handleGacha(s *discordgo.Session, i *discordgo.InteractionCreat
 		if err != nil {
 			return gachaFailure(s, i, user, "craft", err)
 		}
-		return replyPrivate(s, i, msg.GachaCrafted(res.Count, res.Spent, res.Fragments, res.Tickets, collectedText(res.Settled)))
+		embed, files := r.gachaCraftEmbed(i, res)
+		return replyEmbed(s, i, embed, true, files, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
 
-// gachaFailure answers a refused command with its own private sentence. Only a real fault (a damaged or unsaveable record, an empty machine) comes back as an error to log.
+// gachaFailure answers a refused command with a private error embed. Only a real fault (a damaged or unsaveable record, an empty machine) comes back as an error to log.
 func gachaFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, what string, err error) error {
 	text := map[error]string{
 		game.ErrOfferPending:       msg.GachaOfferPending,
@@ -86,11 +90,19 @@ func gachaFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wh
 	}
 	for sentinel, t := range text {
 		if errors.Is(err, sentinel) {
-			return replyPrivate(s, i, t)
+			return replyEmbedPrivate(s, i, &discordgo.MessageEmbed{
+				Author:      embedAuthor(i, msg.GachaErrorHeader),
+				Description: t,
+				Color:       colorError,
+			})
 		}
 	}
 	if errors.Is(err, game.ErrEmptyPool) {
-		if rerr := replyPrivate(s, i, msg.GachaEmpty); rerr != nil {
+		if rerr := replyEmbedPrivate(s, i, &discordgo.MessageEmbed{
+			Author:      embedAuthor(i, msg.GachaErrorHeader),
+			Description: msg.GachaEmpty,
+			Color:       colorError,
+		}); rerr != nil {
 			return rerr
 		}
 		return err // the data is at fault: let it be logged
@@ -120,6 +132,95 @@ func gachaText(v game.GachaView) msg.GachaShown {
 func pullText(r game.PullResult) msg.PullShown {
 	return msg.PullShown{
 		Name: r.Name, Rare: r.Rarity == catalog.Rare, Outcome: string(r.Outcome), Slot: r.Slot, Fragments: r.Fragments, FragmentsTotal: r.Total,
-		Forced: r.Forced, Ticket: r.Ticket, Spent: r.Spent, Coins: r.Coins, Tickets: r.Tickets, UntilRare: r.UntilRare,
+		Forced: r.Forced, Ticket: r.Ticket, Spent: r.Spent, Coins: r.Coins, Tickets: r.Tickets, UntilRare: r.UntilRare, Pulls: r.Pulls,
 	}
+}
+
+// gachaInfoEmbed builds the private /gacha info embed with wallet, pity, pool lists and the pull ticket thumbnail.
+func (r *Router) gachaInfoEmbed(i *discordgo.InteractionCreate, v game.GachaView) (*discordgo.MessageEmbed, []embedFile) {
+	shown := gachaText(v)
+	color := colorGacha
+	if v.Offer != "" {
+		color = colorWarn
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GachaInfoHeader),
+		Description: msg.GachaInfoDesc(shown),
+		Color:       color,
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: msg.GachaFieldCoins, Value: fmt.Sprintf("%d", v.Coins), Inline: true},
+			{Name: msg.GachaFieldTickets, Value: fmt.Sprintf("%d", v.Tickets), Inline: true},
+			{Name: msg.GachaFieldFrags, Value: fmt.Sprintf("%d", v.Fragments), Inline: true},
+			{Name: msg.GachaFieldPity, Value: msg.GachaPityText(v.UntilRare), Inline: true},
+			{Name: msg.GachaFieldRare, Value: msg.GachaPoolField(shown.Rare)},
+			{Name: msg.GachaFieldCommon, Value: msg.GachaPoolField(shown.Common)},
+		},
+		Footer: &discordgo.MessageEmbedFooter{Text: msg.GachaInfoFooter(v.Pulls)},
+	}
+	if s := msg.RoomSettled(collectedText(v.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil {
+		if f, ok := attachThumb(embed, "token.png", r.deps.Game.ItemPreview(catalog.PullToken)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+// gachaPullEmbed builds the public showcase embed for /gacha pull with rarity accent color and the pulled item's preview image.
+func (r *Router) gachaPullEmbed(i *discordgo.InteractionCreate, res game.PullResult) (*discordgo.MessageEmbed, []embedFile) {
+	shown := pullText(res)
+	rare := res.Rarity == catalog.Rare
+	color := colorGacha
+	if rare {
+		color = colorRare
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GachaPullHeader),
+		Title:       msg.GachaPullTitle(res.Name, rare),
+		Description: msg.GachaPullOutcomeDesc(shown),
+		Color:       color,
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: msg.GachaFieldKind, Value: msg.ShopKindLabel(string(res.Kind)), Inline: true},
+			{Name: msg.GachaFieldRarity, Value: msg.GachaPullRarityText(rare, res.Forced), Inline: true},
+			{Name: msg.GachaFieldPaid, Value: msg.GachaPullPaidText(shown), Inline: true},
+			{Name: msg.GachaFieldPity, Value: msg.GachaPityText(res.UntilRare), Inline: true},
+		},
+		Footer: &discordgo.MessageEmbedFooter{Text: msg.GachaPullFooter(res.Pulls, res.Outcome == game.OutcomeOffer)},
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil {
+		if f, ok := attachImage(embed, "item.png", r.deps.Game.ItemPreview(res.Item)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+// gachaCraftEmbed builds the private embed for /gacha craft with the pull ticket thumbnail.
+func (r *Router) gachaCraftEmbed(i *discordgo.InteractionCreate, res game.CraftResult) (*discordgo.MessageEmbed, []embedFile) {
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GachaCraftHeader),
+		Description: msg.GachaCrafted(res.Count, res.Spent, res.Fragments, res.Tickets, nil),
+		Color:       colorGacha,
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: msg.GachaFieldTickets, Value: fmt.Sprintf("%d", res.Tickets), Inline: true},
+			{Name: msg.GachaFieldFragLeft, Value: fmt.Sprintf("%d", res.Fragments), Inline: true},
+		},
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if r.deps.Game != nil {
+		if f, ok := attachThumb(embed, "token.png", r.deps.Game.ItemPreview(catalog.PullToken)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
 }

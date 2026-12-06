@@ -3,6 +3,8 @@ package game
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Nadif243/fancord-bot/internal/catalog"
@@ -96,7 +98,8 @@ func (s *Service) Offer(userID string) (OfferView, error) {
 type SwapResult struct {
 	// NeedsConfirm is true when nothing was done because the Galih in that slot has something that would be lost and the player has not agreed yet.
 	NeedsConfirm bool
-	Slot         int // counts from 0
+	Slot         int    // counts from 0
+	Variant      string // catalog ID of the incoming waiting Galih
 	In           string
 	Out          string
 	Lost         OfferSlot // what the swapped-out Galih had
@@ -116,7 +119,7 @@ func (s *Service) Swap(userID string, slot int, confirm bool) (SwapResult, error
 			return false, slotError(slot, len(p.Galih))
 		}
 		old := s.slotOf(p.Galih[slot], slot)
-		res = SwapResult{Slot: slot, In: s.nameOf(p.Offer), Out: old.Name, Lost: old, Price: s.tune.Extract.Price}
+		res = SwapResult{Slot: slot, Variant: p.Offer, In: s.nameOf(p.Offer), Out: old.Name, Lost: old, Price: s.tune.Extract.Price}
 		if old.Costly() && !confirm {
 			res.NeedsConfirm = true
 			return false, nil
@@ -135,6 +138,7 @@ func (s *Service) Swap(userID string, slot int, confirm bool) (SwapResult, error
 
 // ScrapResult is the answer to Scrap.
 type ScrapResult struct {
+	Variant   string // catalog ID of the scrapped waiting Galih
 	Name      string
 	Fragments int // fragments it gave
 	Total     int // fragments the player has now
@@ -149,7 +153,7 @@ func (s *Service) Scrap(userID string) (ScrapResult, error) {
 			return false, ErrNoOffer
 		}
 		n, _ := s.fragmentsFor(p.Offer)
-		res = ScrapResult{Name: s.nameOf(p.Offer), Fragments: n}
+		res = ScrapResult{Variant: p.Offer, Name: s.nameOf(p.Offer), Fragments: n}
 		p.Fragments += n
 		p.Offer = ""
 		res.Total = p.Fragments
@@ -166,7 +170,8 @@ func (s *Service) Scrap(userID string) (ScrapResult, error) {
 type ExtractResult struct {
 	// NeedsConfirm is true when nothing was done because the player has not agreed to the price yet.
 	NeedsConfirm bool
-	Slot         int // counts from 0
+	Slot         int    // counts from 0
+	Variant      string // catalog ID of the Galih being extracted
 	Name         string
 	Stats        catalog.Stats // the trained points that were (or would be) taken out
 	Price        int
@@ -185,7 +190,7 @@ func (s *Service) Extract(userID string, slot int, confirm bool) (ExtractResult,
 		}
 		g := &p.Galih[slot]
 		price := s.tune.Extract.Price
-		res = ExtractResult{Slot: slot, Name: s.nameOf(g.Variant), Stats: g.Trained, Price: price}
+		res = ExtractResult{Slot: slot, Variant: g.Variant, Name: s.nameOf(g.Variant), Stats: g.Trained, Price: price}
 		switch {
 		case g.Training != nil:
 			return false, ErrTrainingBusy
@@ -214,8 +219,9 @@ func (s *Service) Extract(userID string, slot int, confirm bool) (ExtractResult,
 
 // ApplyResult is the answer to Apply.
 type ApplyResult struct {
-	Item    int // the item's number (from 1)
-	Slot    int // counts from 0
+	Item    int    // the item's number (from 1)
+	Slot    int    // counts from 0
+	Variant string // catalog ID of the target Galih
 	Name    string
 	Moved   catalog.Stats // what went into the Galih
 	Left    catalog.Stats // what stays in the item (zero when the item is used up)
@@ -251,7 +257,7 @@ func (s *Service) Apply(userID string, item, slot int) (ApplyResult, error) {
 		if moved.Total() == 0 {
 			return false, ErrNoRoomForStats
 		}
-		res = ApplyResult{Item: item, Slot: slot, Name: s.nameOf(g.Variant), Moved: moved, Left: left, Trained: g.Trained, Cap: capNow}
+		res = ApplyResult{Item: item, Slot: slot, Variant: g.Variant, Name: s.nameOf(g.Variant), Moved: moved, Left: left, Trained: g.Trained, Cap: capNow}
 		if left.Total() == 0 {
 			res.UsedUp = true
 			p.Extracts = slices.Delete(p.Extracts, item-1, item)
@@ -265,4 +271,56 @@ func (s *Service) Apply(userID string, item, slot int) (ApplyResult, error) {
 	}
 	res.Settled = settled
 	return res, nil
+}
+
+// ---- button IDs for offer actions and swap/extract confirmations ----
+
+// OfferButtonKind identifies which button under /galih offer, swap or extract was pressed.
+type OfferButtonKind string
+
+const (
+	ButtonOfferSwap      OfferButtonKind = "offer_swap"
+	ButtonOfferScrap     OfferButtonKind = "offer_scrap"
+	ButtonConfirmSwap    OfferButtonKind = "confirm_swap"
+	ButtonConfirmExtract OfferButtonKind = "confirm_extract"
+	ButtonCancel         OfferButtonKind = "cancel"
+)
+
+// OfferButton is the parsed payload of a game offer/confirmation button custom ID.
+type OfferButton struct {
+	Kind OfferButtonKind
+	Slot int // counted from 0 (used by swap and extract buttons)
+}
+
+func OfferSwapButtonID(slot int) string { return fmt.Sprintf("galih:offer:swap:%d", slot) }
+func OfferScrapButtonID() string        { return "galih:offer:scrap" }
+func ConfirmSwapID(slot int) string     { return fmt.Sprintf("galih:confirm:swap:%d", slot) }
+func ConfirmExtractID(slot int) string  { return fmt.Sprintf("galih:confirm:extract:%d", slot) }
+func CancelOfferButtonID() string       { return "galih:cancel" }
+
+// ParseOfferButton parses a Discord component custom ID produced by this package.
+func ParseOfferButton(id string) (OfferButton, bool) {
+	switch id {
+	case "galih:offer:scrap":
+		return OfferButton{Kind: ButtonOfferScrap}, true
+	case "galih:cancel":
+		return OfferButton{Kind: ButtonCancel}, true
+	}
+	parts := strings.Split(id, ":")
+	if len(parts) != 4 || parts[0] != "galih" {
+		return OfferButton{}, false
+	}
+	slot, err := strconv.Atoi(parts[3])
+	if err != nil || slot < 0 || slot >= player.MaxGalih {
+		return OfferButton{}, false
+	}
+	switch {
+	case parts[1] == "offer" && parts[2] == "swap":
+		return OfferButton{Kind: ButtonOfferSwap, Slot: slot}, true
+	case parts[1] == "confirm" && parts[2] == "swap":
+		return OfferButton{Kind: ButtonConfirmSwap, Slot: slot}, true
+	case parts[1] == "confirm" && parts[2] == "extract":
+		return OfferButton{Kind: ButtonConfirmExtract, Slot: slot}, true
+	}
+	return OfferButton{}, false
 }

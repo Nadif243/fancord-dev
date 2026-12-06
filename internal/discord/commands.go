@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nadif243/fancord-bot/internal/broadcast"
 	"github.com/Nadif243/fancord-bot/internal/collabs"
+	"github.com/Nadif243/fancord-bot/internal/game"
 	"github.com/Nadif243/fancord-bot/internal/msg"
 	"github.com/Nadif243/fancord-bot/internal/outside"
 	"github.com/Nadif243/fancord-bot/internal/partners"
@@ -417,6 +418,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 	if sc, ok := parseShopComponent(customID); ok {
 		r.onShopComponent(s, i, sc)
+		return
+	}
+	if ob, ok := game.ParseOfferButton(customID); ok {
+		r.onOfferButton(s, i, ob)
 		return
 	}
 	if key, choice, ok := which.ParseCustomID(customID); ok {

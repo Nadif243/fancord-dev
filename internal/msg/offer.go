@@ -26,6 +26,33 @@ const (
 	ExtractNotEnoughCoins = "Koinmu belum cukup untuk mengekstrak."
 	ExtractNoItem         = "Item ekstrak dengan nomor itu tidak ada. Lihat daftarnya di /galih status."
 	ExtractNoRoom         = "Tidak ada poin dari item itu yang muat di Galih itu. Naikkan ikatannya dulu supaya batas latihannya naik."
+
+	// Embed titles, labels, and button copy.
+	OfferEmbedHeader        = "Galih Menunggu"
+	SwapAskHeader           = "Konfirmasi Tukar"
+	SwapDoneHeader          = "Galih Ditukar"
+	ScrapDoneHeader         = "Galih Jadi Pecahan"
+	ExtractAskHeader        = "Konfirmasi Ekstrak"
+	ExtractDoneHeader       = "Ekstraksi Berhasil"
+	ApplyDoneHeader         = "Item Ekstrak Dipakai"
+	OfferCancelledHeader    = "Dibatalkan"
+	OfferCancelledText      = "Aksi dibatalkan. Tidak ada yang berubah."
+	OfferFieldBaseStats     = "Kemampuan Dasar"
+	OfferFieldScrapValue    = "Jika Dilepas"
+	OfferFieldTeam          = "Timmu Sekarang"
+	OfferFieldLost          = "Akan Hilang"
+	OfferFieldExtractStats  = "Latihan Diambil"
+	OfferFieldExtractPrice  = "Biaya Ekstrak"
+	OfferFieldExtractItem   = "Item Ekstrak"
+	OfferFieldCoinsLeft     = "Sisa Koin"
+	OfferFieldFragsGained   = "Pecahan Didapat"
+	OfferFieldFragsTotal    = "Total Pecahan"
+	OfferFieldAppliedMoved  = "Poin Masuk"
+	OfferFieldAppliedStatus = "Status Item"
+	OfferFieldAppliedCap    = "Batas Latihan"
+	OfferItemUsedUp         = "Habis terpakai"
+	OfferButtonCancel       = "Batal"
+	OfferButtonConfirmSwap  = "Konfirmasi Tukar"
 )
 
 // StatPart is one stat with a number of points.
@@ -34,7 +61,7 @@ type StatPart struct {
 	Points int
 }
 
-// plusList is "Kekuatan +5, Kecepatan +3"; parts with no points are left out and an empty list is "-".
+// plusList is "HP +5, POW +3"; parts with no points are left out and an empty list is "-".
 func plusList(ps []StatPart) string {
 	var out []string
 	for _, p := range ps {
@@ -48,7 +75,7 @@ func plusList(ps []StatPart) string {
 	return strings.Join(out, ", ")
 }
 
-// valueList is "Kesehatan 8 · Kekuatan 6".
+// valueList is "HP 4 · POW 4 · DEF 3 · SPD 3".
 func valueList(ps []StatPart) string {
 	out := make([]string, 0, len(ps))
 	for _, p := range ps {
@@ -56,6 +83,12 @@ func valueList(ps []StatPart) string {
 	}
 	return strings.Join(out, " · ")
 }
+
+// OfferPlusList formats positive stat deltas for embed fields.
+func OfferPlusList(ps []StatPart) string { return plusList(ps) }
+
+// OfferValueList formats base stats for embed fields.
+func OfferValueList(ps []StatPart) string { return valueList(ps) }
 
 // OfferSlotShown is one team place with what a swap would throw away there.
 type OfferSlotShown struct {
@@ -66,7 +99,7 @@ type OfferSlotShown struct {
 	Training  string // the label of a heavy training under way
 }
 
-// lost says what the Galih in a slot would lose: "latihan Kekuatan +5, ikatan Lv 2, dan latihan berat".
+// lost says what the Galih in a slot would lose: "latihan POW +5, ikatan Lv 2, latihan berat SPD yang sedang jalan".
 func (o OfferSlotShown) lost() string {
 	var parts []string
 	if t := plusList(o.Trained); t != "-" {
@@ -84,6 +117,9 @@ func (o OfferSlotShown) lost() string {
 	return strings.Join(parts, ", ")
 }
 
+// LostSummary returns what swapping out this slot would lose.
+func (o OfferSlotShown) LostSummary() string { return o.lost() }
+
 // OfferShown is the waiting Galih.
 type OfferShown struct {
 	Name      string
@@ -94,7 +130,48 @@ type OfferShown struct {
 	Price     int
 }
 
-// GalihOffer is what /galih offer shows.
+// OfferTitle builds the embed title for a waiting Galih.
+func OfferTitle(name string, rare bool) string {
+	if rare {
+		return name + " · Langka"
+	}
+	return name
+}
+
+// OfferTeamField formats the current team slots for the /galih offer embed.
+func OfferTeamField(slots []OfferSlotShown) string {
+	var b strings.Builder
+	for _, s := range slots {
+		fmt.Fprintf(&b, "**%d. %s**", s.Slot+1, escape(s.Name))
+		if s.BondLevel > 0 || plusList(s.Trained) != "-" || s.Training != "" {
+			b.WriteString(" — akan hilang: " + s.lost())
+		} else {
+			b.WriteString(" — aman ditukar")
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// OfferFooter explains extraction before swapping.
+func OfferFooter(extractPrice int) string {
+	return fmt.Sprintf("Pilih tombol di bawah untuk menukar atau melepas. Mau simpan latihan dulu? Pakai /galih extract (%d koin).", extractPrice)
+}
+
+// OfferButtonSwapLabel builds the button label for swapping into a slot (1-based).
+func OfferButtonSwapLabel(slot int) string { return fmt.Sprintf("Tukar Slot %d", slot) }
+
+// OfferButtonScrapLabel builds the button label for scrapping the waiting Galih.
+func OfferButtonScrapLabel(fragments int) string {
+	return fmt.Sprintf("Lepas (+%d pecahan)", fragments)
+}
+
+// OfferButtonConfirmExtractLabel builds the confirm button label for extraction.
+func OfferButtonConfirmExtractLabel(price int) string {
+	return fmt.Sprintf("Konfirmasi Ekstrak (%d koin)", price)
+}
+
+// GalihOffer is the plain-text view of /galih offer.
 func GalihOffer(o OfferShown, done []Collected) string {
 	var b strings.Builder
 	b.WriteString("Galih **" + escape(o.Name) + "**")
@@ -124,7 +201,14 @@ type SwapShown struct {
 	Price   int
 }
 
-// GalihSwapAsk is the warning when the swap has not been agreed to yet.
+// GalihSwapAskEmbedDesc is the button-confirmation prompt when a swap would lose bond or training.
+func GalihSwapAskEmbedDesc(r SwapShown) string {
+	return fmt.Sprintf(
+		"Masukkan **%s** ke **slot %d**? Galih **%s** akan hilang untuk selamanya bersama **%s**.\nKalau mau menyimpan latihannya dulu, batal lalu jalankan `/galih extract galih:%d` (%d koin).",
+		escape(r.In), r.Slot+1, escape(r.Out), r.Lost.lost(), r.Slot+1, r.Price)
+}
+
+// GalihSwapAsk is the plain-text warning when the swap has not been agreed to yet.
 func GalihSwapAsk(r SwapShown, done []Collected) string {
 	return collected(done) + fmt.Sprintf(
 		"Galih **%s** di slot %d akan hilang untuk selamanya, bersama %s.\nKalau kamu mau menyimpan latihannya, ekstrak dulu dengan /galih extract galih:%d (%d koin).\nKalau tetap mau menukar, jalankan lagi dengan confirm:true.",
@@ -133,12 +217,12 @@ func GalihSwapAsk(r SwapShown, done []Collected) string {
 
 // GalihSwapped is the answer to a swap that was done.
 func GalihSwapped(r SwapShown, done []Collected) string {
-	return collected(done) + fmt.Sprintf("**%s** bergabung di slot %d, menggantikan **%s**.", escape(r.In), r.Slot+1, escape(r.Out))
+	return collected(done) + fmt.Sprintf("**%s** bergabung di **slot %d**, menggantikan **%s**.", escape(r.In), r.Slot+1, escape(r.Out))
 }
 
 // GalihScrapped is the answer to turning the waiting Galih into fragments.
 func GalihScrapped(name string, fragments, total int, done []Collected) string {
-	return collected(done) + fmt.Sprintf("**%s** diubah jadi %d pecahan (total %d).", escape(name), fragments, total)
+	return collected(done) + fmt.Sprintf("**%s** diubah jadi **+%d pecahan** (total **%d**).", escape(name), fragments, total)
 }
 
 // ExtractShown is the answer to an extraction.
@@ -151,7 +235,14 @@ type ExtractShown struct {
 	Coins int
 }
 
-// GalihExtractAsk is what an extraction would take and cost, before the player has agreed.
+// GalihExtractAskEmbedDesc is the button-confirmation prompt for extracting stats.
+func GalihExtractAskEmbedDesc(r ExtractShown) string {
+	return fmt.Sprintf(
+		"Ekstrak semua latihan **%s** (slot %d) menjadi satu item ekstrak?\nLatihan Galih ini kembali ke **0**; **ikatannya tetap**. Item ekstrak bisa dipakai ke Galih mana pun dengan `/galih apply`.",
+		escape(r.Name), r.Slot+1)
+}
+
+// GalihExtractAsk is the plain-text prompt before agreeing.
 func GalihExtractAsk(r ExtractShown, done []Collected) string {
 	return collected(done) + fmt.Sprintf(
 		"Mengekstrak **%s** (slot %d) mengambil semua latihannya (%s) jadi satu item ekstrak, dan harganya %d koin. Latihan Galih itu kembali ke 0; ikatannya tetap.\nItem ekstrak bisa dipakai ke Galih mana pun dengan /galih apply. Kalau setuju, jalankan lagi dengan confirm:true.",
@@ -160,8 +251,8 @@ func GalihExtractAsk(r ExtractShown, done []Collected) string {
 
 // GalihExtracted is the answer to an extraction that was done.
 func GalihExtracted(r ExtractShown, done []Collected) string {
-	return collected(done) + fmt.Sprintf("Latihan **%s** diekstrak jadi item ekstrak nomor %d (%s). Sisa koinmu %d. Pakai dengan /galih apply item:%d.",
-		escape(r.Name), r.Index, plusList(r.Stats), r.Coins, r.Index)
+	return collected(done) + fmt.Sprintf("Latihan **%s** diekstrak jadi **item ekstrak #%d** (%s). Pakai dengan `/galih apply item:%d`.",
+		escape(r.Name), r.Index, plusList(r.Stats), r.Index)
 }
 
 // ApplyShown is the answer to using an extracted-stat item.
@@ -175,10 +266,18 @@ type ApplyShown struct {
 	Cap     int
 }
 
+// GalihApplyStatusText describes what remains in an extract item after applying it.
+func GalihApplyStatusText(r ApplyShown) string {
+	if r.UsedUp {
+		return OfferItemUsedUp
+	}
+	return "Sisa: " + plusList(r.Left)
+}
+
 // GalihApplied is the answer to using an extracted-stat item.
 func GalihApplied(r ApplyShown, done []Collected) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Item ekstrak %d dipakai ke **%s**: %s.\n", r.Item, escape(r.Name), plusList(r.Moved))
+	fmt.Fprintf(&b, "Item ekstrak **#%d** dipakai ke **%s**: **%s**.\n", r.Item, escape(r.Name), plusList(r.Moved))
 	if r.UsedUp {
 		b.WriteString("Item itu habis terpakai.")
 	} else {

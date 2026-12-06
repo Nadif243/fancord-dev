@@ -43,6 +43,13 @@ type GameService interface {
 	Buy(userID, item string, count int) (game.BuyResult, error)
 	UnlockRoom(userID string) (game.UnlockResult, error)
 
+	// the waiting Galih and stat extraction (see offer.go in the game package); slots count from 0, extracted-stat items from 1
+	Offer(userID string) (game.OfferView, error)
+	Swap(userID string, slot int, confirm bool) (game.SwapResult, error)
+	Scrap(userID string) (game.ScrapResult, error)
+	Extract(userID string, slot int, confirm bool) (game.ExtractResult, error)
+	Apply(userID string, item, slot int) (game.ApplyResult, error)
+
 	// the gacha (see gacha.go in the game package)
 	Gacha(userID string) (game.GachaView, error)
 	Pull(userID, pay string) (game.PullResult, error)
@@ -87,6 +94,20 @@ func (r *Router) addGame(g GameService) {
 			sub("daily", msg.GalihDailyDescription),
 			sub("weekly", msg.GalihWeeklyDescription),
 			sub("care", msg.GalihCareDescription),
+			sub("offer", msg.GalihOfferDescription),
+			sub("swap", msg.GalihSwapDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihSwapSlotOption, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionBoolean, Name: "confirm", Description: msg.GalihConfirmOption},
+			),
+			sub("scrap", msg.GalihScrapDescription),
+			sub("extract", msg.GalihExtractDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihExtractSlotOption, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionBoolean, Name: "confirm", Description: msg.GalihConfirmOption},
+			),
+			sub("apply", msg.GalihApplyDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "item", Description: msg.GalihApplyItemOption, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxExtracts)},
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihApplySlotOption, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
+			),
 			sub("train", msg.GalihTrainDescription,
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "stat", Description: msg.GalihTrainStatDescription, Required: true, Choices: stats},
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionBoolean, Name: "heavy", Description: msg.GalihTrainHeavyDescription},
@@ -139,6 +160,8 @@ func (r *Router) handleGalih(s *discordgo.Session, i *discordgo.InteractionCreat
 		return r.handleGalihCare(s, i)
 	case "train":
 		return r.handleGalihTrain(s, i, opts[0].Options)
+	case "offer", "swap", "scrap", "extract", "apply":
+		return r.handleGalihOffer(s, i, opts[0].Name, opts[0].Options)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
@@ -317,7 +340,10 @@ func collectedText(list []game.TrainDone) []msg.Collected {
 func statusText(v game.StatusView) msg.Status {
 	st := msg.Status{
 		Coins: v.Coins, Fragments: v.Fragments, Streak: v.Streak, DailyReady: v.DailyReady, WeeklyReady: v.WeeklyReady,
-		CareLeft: v.CareLeft, TrainLeft: v.TrainLeft,
+		CareLeft: v.CareLeft, TrainLeft: v.TrainLeft, Offer: v.Offer,
+	}
+	for _, e := range v.Extracts {
+		st.Extracts = append(st.Extracts, statParts(e))
 	}
 	for _, g := range v.Galih {
 		out := msg.StatusGalih{Slot: g.Slot, Name: g.Name, Level: g.Level, Progress: g.Progress, Need: g.Need, Cap: g.Cap}

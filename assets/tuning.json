@@ -40,5 +40,7 @@
   "pity_after": 20,
   "duplicate_fragments": { "common": 3, "rare": 8 },
   "craft_cost": 10
-  }
+  },
+
+  "extract": { "price": 4000 }
 }

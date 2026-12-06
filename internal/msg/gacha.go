@@ -16,7 +16,7 @@ const (
 	GachaPayTicket        = "tiket"
 	GachaCraftDescription = "Tukar pecahan jadi tiket tarik"
 	GachaCraftOption      = "Berapa tiket (kosong = 1)"
-	GachaOfferPending     = "Ada Galih menang yang masih menunggu keputusanmu. Selesaikan dulu sebelum menarik lagi."
+	GachaOfferPending     = "Ada Galih menang yang masih menunggu keputusanmu. Selesaikan dulu dengan /galih offer sebelum menarik lagi."
 	GachaNoTicket         = "Kamu belum punya tiket tarik."
 	GachaNotEnoughCoins   = "Koinmu belum cukup untuk menarik."
 	GachaNotEnoughFrags   = "Pecahanmu belum cukup."
@@ -79,7 +79,7 @@ func GachaInfo(v GachaShown, done []Collected) string {
 	fmt.Fprintf(&b, "Kalau %d tarikan berturut-turut tidak langka, tarikan ke-%d pasti langka. Langka pasti dalam %d tarikan lagi.\n", v.PityAfter-1, v.PityAfter, v.UntilRare)
 	fmt.Fprintf(&b, "Dapat barang yang sudah kamu punya (Galih atau gaya lantai/dinding)? Jadi pecahan: biasa +%d, langka +%d. %d pecahan = 1 tiket (/gacha craft).\n", v.DupCommon, v.DupRare, v.CraftCost)
 	if v.Offer != "" {
-		fmt.Fprintf(&b, "\nGalih **%s** menunggu keputusanmu; kamu belum bisa menarik lagi sampai itu selesai.\n", escape(v.Offer))
+		fmt.Fprintf(&b, "\nGalih **%s** menunggu keputusanmu (/galih offer); kamu belum bisa menarik lagi sampai itu selesai.\n", escape(v.Offer))
 	}
 	fmt.Fprintf(&b, "\nIsi gacha:\nLangka: %s\nBiasa: %s", poolList(v.Rare, 500), poolList(v.Common, 700))
 	return collected(done) + b.String()
@@ -110,7 +110,7 @@ func GachaPulled(r PullShown, done []Collected) string {
 	case PullTeam:
 		fmt.Fprintf(&b, "Galih baru bergabung di slot %d timmu.\n", r.Slot)
 	case PullOffer:
-		b.WriteString("Timmu sudah penuh, jadi Galih ini menunggu keputusanmu. Kamu belum bisa menarik lagi sampai itu selesai.\n")
+		b.WriteString("Timmu sudah penuh, jadi Galih ini menunggu keputusanmu (/galih offer). Kamu belum bisa menarik lagi sampai itu selesai.\n")
 	case PullDuplicate:
 		fmt.Fprintf(&b, "Kamu sudah punya ini, jadi +%d pecahan (total %d).\n", r.Fragments, r.FragmentsTotal)
 	default:

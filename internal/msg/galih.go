@@ -118,6 +118,8 @@ type Status struct {
 	TrainLeft        int
 	Galih            []StatusGalih
 	Foods            []StatusFood
+	Offer            string       // the display name of a Galih waiting for a decision ("" when none)
+	Extracts         [][]StatPart // the points left in each extracted-stat item
 }
 
 func ready(b bool) string {
@@ -157,18 +159,54 @@ func GalihStatus(st Status, done []Collected) string {
 			fmt.Fprintf(&b, "Latihan berat: **%s**, selesai %s\n", g.Training, discordStamp(g.Until))
 		}
 	}
-	b.WriteString("\n")
+	if st.Offer != "" {
+		fmt.Fprintf(&b, "\nGalih **%s** menunggu keputusanmu (/galih offer).\n", escape(st.Offer))
+	}
+	// the foods go last; the extracted-stat items get what is left, so the screen never passes Discord's limit
+	var foods strings.Builder
+	foods.WriteString("\n")
 	if len(st.Foods) == 0 {
-		b.WriteString("**Makanan:** belum punya")
+		foods.WriteString("**Makanan:** belum punya")
 	} else {
 		items := make([]string, 0, len(st.Foods))
 		for _, f := range st.Foods {
 			items = append(items, fmt.Sprintf("%d× %s", f.Count, escape(f.Name)))
 		}
-		b.WriteString("**Makanan:** " + strings.Join(items, ", "))
+		foods.WriteString("**Makanan:** " + strings.Join(items, ", "))
+	}
+	b.WriteString(extractLines(st.Extracts, statusTextLimit-len([]rune(b.String()))-len([]rune(foods.String()))))
+	b.WriteString(foods.String())
+	return b.String()
+}
+
+// statusTextLimit is how long the status screen may get; Discord stops at 2000 characters, so some room is left for the finished-training notes.
+const statusTextLimit = 1900
+
+// extractLines lists the extracted-stat items that fit in room characters, and says how many are left out. The numbers stay the same, so a hidden item can still be used.
+func extractLines(items [][]StatPart, room int) string {
+	if len(items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n")
+	shown := 0
+	for n, e := range items {
+		line := fmt.Sprintf("Item ekstrak %d: %s\n", n+1, plusList(e))
+		// keep room for the "left out" line
+		if len([]rune(b.String()))+len([]rune(line))+extractMoreRoom > room {
+			break
+		}
+		b.WriteString(line)
+		shown++
+	}
+	if shown < len(items) {
+		fmt.Fprintf(&b, "…dan %d item ekstrak lainnya (nomor %d–%d, tetap bisa dipakai).\n", len(items)-shown, shown+1, len(items))
 	}
 	return b.String()
 }
+
+// extractMoreRoom is the room kept for the line that says items were left out.
+const extractMoreRoom = 80
 
 // bondText is "Lv 3 (12/50)", or "Lv 50 (maks)" at the top.
 func bondText(level, progress, need int) string {

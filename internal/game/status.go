@@ -44,6 +44,8 @@ type StatusView struct {
 	CareLeft    int // presses of "care all" left today
 	TrainLeft   int // instant trainings left today
 	Foods       []FoodView
+	Offer       string          // the display name of a Galih waiting for a decision ("" when none)
+	Extracts    []catalog.Stats // the points left in each extracted-stat item
 	Settled     []TrainDone
 }
 
@@ -71,6 +73,10 @@ func (s *Service) statusOf(p player.Player, now time.Time, settled []TrainDone) 
 		CareLeft:    len(s.tune.Care.Rounds),
 		TrainLeft:   s.tune.Train.Instant.PerDay,
 	}
+	if p.Offer != "" {
+		v.Offer = s.nameOf(p.Offer)
+	}
+	v.Extracts = slices.Clone(p.Extracts)
 	if p.Today.Day == today {
 		v.CareLeft = max(0, v.CareLeft-p.Today.Care)
 		v.TrainLeft = max(0, v.TrainLeft-p.Today.Train)

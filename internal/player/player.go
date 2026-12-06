@@ -21,10 +21,11 @@ const CurrentVersion = 1
 
 // The limits of the game's design.
 const (
-	MaxGalih = 3 // every player holds exactly three Galih when fully set up; a new player starts with one
-	MaxRooms = 4
-	Grid     = 4 // the floor is 4x4 tiles
-	WallRows = 2 // each wall has 4 columns (the same as the floor is wide) by 2 rows of decoration cells
+	MaxExtracts = 20 // how many extracted-stat items a player may hold at once
+	MaxGalih    = 3  // every player holds exactly three Galih when fully set up; a new player starts with one
+	MaxRooms    = 4
+	Grid        = 4 // the floor is 4x4 tiles
+	WallRows    = 2 // each wall has 4 columns (the same as the floor is wide) by 2 rows of decoration cells
 )
 
 // The two back walls, as they are written in saves.
@@ -125,6 +126,8 @@ type Player struct {
 	Pity         map[string]int `json:"pity"` // gacha pity counters
 	// Offer is a Galih variant won from the gacha while the team was full. It waits here until the player swaps it into the team or turns it into fragments.
 	Offer string `json:"offer,omitempty"`
+	// Extracts are items made by extracting a Galih's trained stats. Each holds the points that are left in it; it can be used on any Galih.
+	Extracts []catalog.Stats `json:"extracts,omitempty"`
 }
 
 var userIDPattern = regexp.MustCompile(`^[0-9]{1,20}$`)
@@ -208,6 +211,14 @@ func (p Player) Validate() error {
 	for id, n := range p.Today.Bought {
 		if id == "" || n <= 0 {
 			add("today's purchases have %q x %d", id, n)
+		}
+	}
+	if len(p.Extracts) > MaxExtracts {
+		add("%d extracted-stat items, at most %d", len(p.Extracts), MaxExtracts)
+	}
+	for n, e := range p.Extracts {
+		if e.Health < 0 || e.Power < 0 || e.Guard < 0 || e.Speed < 0 || e.Total() == 0 {
+			add("extracted-stat item %d is empty or has negative points", n+1)
 		}
 	}
 	for k, n := range p.Achievements {
@@ -322,6 +333,9 @@ func (p Player) Clone() Player {
 				c.Galih[i].Equipment[k] = v
 			}
 		}
+	}
+	if p.Extracts != nil {
+		c.Extracts = append([]catalog.Stats{}, p.Extracts...)
 	}
 	c.Inventory = cloneMap(p.Inventory)
 	c.Achievements = cloneMap(p.Achievements)

@@ -112,6 +112,12 @@ type Gacha struct {
 	CraftCost int `json:"craft_cost"`
 }
 
+// Extract is the numbers of stat extraction.
+type Extract struct {
+	// Price is what extracting one Galih's trained stats into an item costs, in coins. It must be much more than anything else in the game costs.
+	Price int `json:"price"`
+}
+
 // Tuning is the whole file.
 type Tuning struct {
 	Version int `json:"version"`
@@ -119,14 +125,15 @@ type Tuning struct {
 		// GraceDays is how many whole days a player may miss without losing the streak.
 		GraceDays int `json:"grace_days"`
 	} `json:"streak"`
-	Daily  Daily          `json:"daily"`
-	Weekly Reward         `json:"weekly"`
-	Foods  map[string]int `json:"foods"` // food item ID -> bond points it gives
-	Care   Care           `json:"care"`
-	Bond   Bond           `json:"bond"`
-	Train  Training       `json:"training"`
-	Shop   Shop           `json:"shop"`
-	Gacha  Gacha          `json:"gacha"`
+	Daily   Daily          `json:"daily"`
+	Weekly  Reward         `json:"weekly"`
+	Foods   map[string]int `json:"foods"` // food item ID -> bond points it gives
+	Care    Care           `json:"care"`
+	Bond    Bond           `json:"bond"`
+	Train   Training       `json:"training"`
+	Shop    Shop           `json:"shop"`
+	Gacha   Gacha          `json:"gacha"`
+	Extract Extract        `json:"extract"`
 }
 
 // Parse reads and checks the file. It reports every problem it finds, so one run shows everything to fix.
@@ -228,6 +235,7 @@ func (t *Tuning) check() []string {
 	}
 	t.checkShop(inRange, add)
 	t.checkGacha(inRange, add)
+	t.checkExtract(inRange, add)
 	slices.Sort(bad)
 	return bad
 }
@@ -311,6 +319,26 @@ func (t *Tuning) checkGacha(inRange func(string, int, int, int), add func(string
 	}
 	if g.DuplicateFragments["rare"] < g.DuplicateFragments["common"] {
 		add("gacha.duplicate_fragments: a rare duplicate (%d) gives less than a common one (%d)", g.DuplicateFragments["rare"], g.DuplicateFragments["common"])
+	}
+}
+
+// extractTimes is how many times dearer than the dearest other price extraction must be.
+const extractTimes = 2
+
+func (t *Tuning) checkExtract(inRange func(string, int, int, int), add func(string, ...any)) {
+	inRange("extract.price", t.Extract.Price, 1, 10000000)
+	dearest := t.Gacha.PullCost
+	for _, price := range t.Shop.Prices {
+		dearest = max(dearest, price)
+	}
+	for _, price := range t.Shop.Overrides {
+		dearest = max(dearest, price)
+	}
+	for _, price := range t.Shop.Rooms {
+		dearest = max(dearest, price)
+	}
+	if t.Extract.Price < extractTimes*dearest {
+		add("extract.price %d is less than %d times the dearest other price (%d): moving trained stats must cost much more than anything else", t.Extract.Price, extractTimes, dearest)
 	}
 }
 

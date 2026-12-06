@@ -42,6 +42,11 @@ type GameService interface {
 	ForSale(userID string) ([]game.ShopEntry, error)
 	Buy(userID, item string, count int) (game.BuyResult, error)
 	UnlockRoom(userID string) (game.UnlockResult, error)
+
+	// the gacha (see gacha.go in the game package)
+	Gacha(userID string) (game.GachaView, error)
+	Pull(userID, pay string) (game.PullResult, error)
+	Craft(userID string, count int) (game.CraftResult, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.

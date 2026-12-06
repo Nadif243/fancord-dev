@@ -103,6 +103,7 @@ func checkTuning(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
 		}
 	}
 	checkShop(tn, cat, rep)
+	checkGacha(cat, rep)
 }
 
 // checkShop compares the shop's numbers with the catalog: what is always for sale must be a live food that names the shop as a source,
@@ -133,6 +134,35 @@ func checkShop(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
 	}
 	if n := len(cat.Rotating()); n < tn.Shop.Slots {
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf("the shop has %d slots but only %d items can rotate through them; the shop will show %d", tn.Shop.Slots, n, n))
+	}
+}
+
+// checkGacha compares the gacha's numbers with the catalog: the pull ticket must exist, and both rarities need something to give.
+func checkGacha(cat *catalog.Catalog, rep *Report) {
+	tok, ok := cat.Get(catalog.PullToken)
+	switch {
+	case !ok:
+		rep.Errors = append(rep.Errors, fmt.Sprintf("catalog.json: the pull ticket %q is missing; the gacha needs it", catalog.PullToken))
+	case tok.Kind != catalog.Token:
+		rep.Errors = append(rep.Errors, fmt.Sprintf("catalog.json: %q is a %s, not a token", catalog.PullToken, tok.Kind))
+	case tok.Status != catalog.Live:
+		rep.Errors = append(rep.Errors, fmt.Sprintf("catalog.json: the pull ticket %q is %s; it must be live", catalog.PullToken, tok.Status))
+	}
+	count := map[catalog.Rarity]int{}
+	for _, it := range cat.GachaPool() {
+		count[it.Rarity]++
+	}
+	for _, r := range []catalog.Rarity{catalog.Common, catalog.Rare} {
+		if count[r] == 0 {
+			rep.Errors = append(rep.Errors, fmt.Sprintf("catalog.json: the gacha has no live %s item, so some pulls would have nothing to give", r))
+		}
+	}
+	for _, k := range []catalog.Kind{catalog.Food, catalog.Token} {
+		for _, it := range cat.Live(k) {
+			if it.HasSource(catalog.Gacha) {
+				rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s: a %s that lists \"gacha\" as a source, but the gacha never gives that kind", it.ID, k))
+			}
+		}
 	}
 }
 

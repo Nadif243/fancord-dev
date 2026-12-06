@@ -123,6 +123,8 @@ type Player struct {
 	Today        Today          `json:"today"`
 	Achievements map[string]int `json:"achievements"`
 	Pity         map[string]int `json:"pity"` // gacha pity counters
+	// Offer is a Galih variant won from the gacha while the team was full. It waits here until the player swaps it into the team or turns it into fragments.
+	Offer string `json:"offer,omitempty"`
 }
 
 var userIDPattern = regexp.MustCompile(`^[0-9]{1,20}$`)

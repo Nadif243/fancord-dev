@@ -98,6 +98,20 @@ type Shop struct {
 	Rooms []int `json:"rooms"`
 }
 
+// Gacha is the numbers of the pull machine.
+type Gacha struct {
+	// PullCost is the price of one pull in coins (a pull ticket pays for one pull as well).
+	PullCost int `json:"pull_cost"`
+	// RarePercent is the chance in percent that one pull is rare.
+	RarePercent int `json:"rare_percent"`
+	// PityAfter is the comfort rule: the PityAfter-th pull in a row without a rare is a rare for sure.
+	PityAfter int `json:"pity_after"`
+	// DuplicateFragments is how many fragments a pull of something the player already has turns into, by rarity ("common", "rare").
+	DuplicateFragments map[string]int `json:"duplicate_fragments"`
+	// CraftCost is how many fragments make one pull ticket. A duplicate always gives fewer fragments than this, so a fragment is always worth less than a pull.
+	CraftCost int `json:"craft_cost"`
+}
+
 // Tuning is the whole file.
 type Tuning struct {
 	Version int `json:"version"`
@@ -112,6 +126,7 @@ type Tuning struct {
 	Bond   Bond           `json:"bond"`
 	Train  Training       `json:"training"`
 	Shop   Shop           `json:"shop"`
+	Gacha  Gacha          `json:"gacha"`
 }
 
 // Parse reads and checks the file. It reports every problem it finds, so one run shows everything to fix.
@@ -212,6 +227,7 @@ func (t *Tuning) check() []string {
 		add("training.heavy.gain %d is below training.instant.gain %d; heavy training must give a bit more", tr.Heavy.Gain, tr.Instant.Gain)
 	}
 	t.checkShop(inRange, add)
+	t.checkGacha(inRange, add)
 	slices.Sort(bad)
 	return bad
 }
@@ -268,6 +284,33 @@ func (t *Tuning) checkShop(inRange func(string, int, int, int), add func(string,
 		if i > 0 && price <= sh.Rooms[i-1] {
 			add("shop.rooms[%d] is %d, not more than the room before it (%d): each room must cost more", i, price, sh.Rooms[i-1])
 		}
+	}
+}
+
+func (t *Tuning) checkGacha(inRange func(string, int, int, int), add func(string, ...any)) {
+	g := t.Gacha
+	inRange("gacha.pull_cost", g.PullCost, 1, 1000000)
+	inRange("gacha.rare_percent", g.RarePercent, 1, 50)
+	inRange("gacha.pity_after", g.PityAfter, 2, 500)
+	inRange("gacha.craft_cost", g.CraftCost, 2, 1000)
+	for _, r := range shopRarities {
+		v, ok := g.DuplicateFragments[r]
+		if !ok {
+			add("gacha.duplicate_fragments has no %q entry", r)
+			continue
+		}
+		inRange("gacha.duplicate_fragments."+r, v, 1, 1000)
+		if v >= g.CraftCost {
+			add("gacha.duplicate_fragments.%s is %d, not less than gacha.craft_cost (%d): a fragment must be worth less than a pull", r, v, g.CraftCost)
+		}
+	}
+	for r := range g.DuplicateFragments {
+		if !slices.Contains(shopRarities, r) {
+			add("gacha.duplicate_fragments.%s: the gacha has only common and rare items", r)
+		}
+	}
+	if g.DuplicateFragments["rare"] < g.DuplicateFragments["common"] {
+		add("gacha.duplicate_fragments: a rare duplicate (%d) gives less than a common one (%d)", g.DuplicateFragments["rare"], g.DuplicateFragments["common"])
 	}
 }
 

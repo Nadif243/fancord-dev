@@ -32,5 +32,13 @@
   "price_overrides": { "food_berry": 8, "food_fish_cake": 20 },
   "always": ["food_berry", "food_fish_cake"],
   "rooms": [400, 900, 1600]
+  },
+
+  "gacha": {
+  "pull_cost": 100,
+  "rare_percent": 12,
+  "pity_after": 20,
+  "duplicate_fragments": { "common": 3, "rare": 8 },
+  "craft_cost": 10
   }
 }

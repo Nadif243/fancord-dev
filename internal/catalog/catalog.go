@@ -387,6 +387,25 @@ func (c *Catalog) Starters(k Kind) []Item {
 	return out
 }
 
+// PullToken is the item that pays for one gacha pull. It is made by crafting fragments and can come from rewards.
+const PullToken = "token_pull"
+
+// GachaPool lists what the gacha can give: live floor styles, wall styles, furniture, wall decor and Galih that name "gacha" as a source, in file order.
+// (Food and tokens are never pulled, and a special item is never in the gacha.)
+func (c *Catalog) GachaPool() []Item {
+	var out []Item
+	for _, it := range c.items {
+		if it.Status != Live || !it.HasSource(Gacha) || it.Rarity == Special {
+			continue
+		}
+		switch it.Kind {
+		case Galih, Floor, Wall, Furniture, WallDecor:
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // Rotating lists the live items the shop can put in its daily stock: floor styles, wall styles, furniture and wall decor that name "shop" as a source, in file order.
 // (Food is sold every day without limit, so it is not here, and a Galih or a token is never sold.)
 func (c *Catalog) Rotating() []Item {

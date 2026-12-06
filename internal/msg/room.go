@@ -36,6 +36,19 @@ const (
 	RoomUnhangDescription = "Lepas hiasan dari dinding (tetap jadi milikmu)"
 	RoomHouseDescription  = "Lihat semua ruangan sekaligus"
 	RoomButtonHouse       = "Rumah"
+	RoomHouseHeader       = "Memilih Ruangan"
+	RoomHouseTitle        = "Pilih Ruangan!"
+	RoomDecorHeader       = "Dekorasi Ruangan"
+	RoomErrorHeader       = "Ruangan"
+	RoomFieldFloor        = "Lantai"
+	RoomFieldWall         = "Dinding"
+	RoomFieldFree         = "Petak Kosong"
+	RoomFieldFurniture    = "Furnitur"
+	RoomFieldDecor        = "Hiasan Dinding"
+	RoomFieldSettled      = "Latihan Selesai"
+	RoomViewFooter        = "Gunakan tombol di bawah untuk berpindah ruangan atau melihat seluruh rumah."
+	RoomHouseFooter       = "Tekan tombol di bawah untuk membuka salah satu ruangan."
+	RoomGridLegend        = "Angka lantai: x,y (x ke dinding kanan, y ke dinding kiri). Dinding: K = kiri, N = kanan, lalu kolom,baris."
 	RoomNoSuchRoom        = "Ruangan itu belum ada."
 	RoomNotFurniture      = "Itu bukan furnitur."
 	RoomNotOwned          = "Kamu tidak punya barang itu yang masih bebas. Yang sudah terpasang harus diambil dulu."
@@ -180,4 +193,66 @@ func RoomHung(name, wall string, x, y, room int, done []Collected) string {
 // RoomUnhung answers a decoration taken down.
 func RoomUnhung(name string, room int, done []Collected) string {
 	return collected(done) + fmt.Sprintf("**%s** dilepas dari dinding di %s. Masih jadi milikmu.", escape(name), inRoom(room))
+}
+
+// ---- embed helpers ----
+
+// RoomEmbedHeader is the author label for a single-room embed.
+func RoomEmbedHeader(room, total int) string {
+	return fmt.Sprintf("Ruangan %d/%d", room, total)
+}
+
+// RoomOwnerLine identifies whose room is shown (Discord resolves <@id> inside embed descriptions without pinging).
+func RoomOwnerLine(owner string) string {
+	return fmt.Sprintf("Milik <@%s>", owner)
+}
+
+// RoomPiecesList formats the furniture placed in a room for an embed field.
+func RoomPiecesList(pieces []RoomPiece) string {
+	if len(pieces) == 0 {
+		return "Kosong"
+	}
+	items := make([]string, 0, roomListLimit+1)
+	for n, p := range pieces {
+		if n == roomListLimit {
+			items = append(items, fmt.Sprintf("dan %d lainnya", len(pieces)-roomListLimit))
+			break
+		}
+		items = append(items, fmt.Sprintf("%s `(%d,%d)`", escape(p.Name), p.X, p.Y))
+	}
+	return strings.Join(items, " · ")
+}
+
+// RoomDecorList formats the wall decorations hung in a room for an embed field.
+func RoomDecorList(hung []RoomHungPiece) string {
+	if len(hung) == 0 {
+		return ""
+	}
+	items := make([]string, 0, roomListLimit+1)
+	for n, h := range hung {
+		if n == roomListLimit {
+			items = append(items, fmt.Sprintf("dan %d lainnya", len(hung)-roomListLimit))
+			break
+		}
+		items = append(items, fmt.Sprintf("%s `(%s%d,%d)`", escape(h.Name), wallTag(h.Wall), h.X, h.Y))
+	}
+	return strings.Join(items, " · ")
+}
+
+// RoomHouseDescriptionText builds the Tatsu-style numbered room list inside the /room house embed.
+func RoomHouseDescriptionText(owner string, open, total int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Rumah milik <@%s> · **%d/%d** ruangan terbuka\n\n", owner, open, total)
+	for n := 1; n <= open; n++ {
+		fmt.Fprintf(&b, "**%d.** Ruangan %d\n", n, n)
+	}
+	if open < total {
+		b.WriteString("\nBuka ruangan berikutnya di `/shop room`.")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// RoomSettled formats finished heavy trainings for a dedicated embed field, or "" when there are none.
+func RoomSettled(done []Collected) string {
+	return strings.TrimSpace(collected(done))
 }

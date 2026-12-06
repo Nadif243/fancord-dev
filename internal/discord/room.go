@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -89,12 +88,13 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		if o := optUser(args, "user"); o != "" {
 			owner = o
 		}
-		look, err := g.Look(user, owner, room, optBool(args, "grid"))
+		grid := optBool(args, "grid")
+		look, err := g.Look(user, owner, room, grid)
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		grid := optBool(args, "grid")
-		return roomSay(s, i, sub, true, roomViewText(look, grid), look.Picture, roomButtons(look.Owner, look.Room, look.Rooms, grid))
+		embed, files := roomViewEmbed(i, look, grid)
+		return roomSayEmbed(s, i, sub, true, embed, files, roomButtons(look.Owner, look.Room, look.Rooms, grid))
 	case "house":
 		owner := user
 		if o := optUser(args, "user"); o != "" {
@@ -104,37 +104,43 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, true, msg.RoomHouse(h.Owner, h.Rooms, player.MaxRooms, collectedText(h.Settled)), h.Picture, roomButtons(h.Owner, onHouse, h.Rooms, false))
+		embed, files := roomHouseEmbed(i, h)
+		return roomSayEmbed(s, i, sub, true, embed, files, roomButtons(h.Owner, onHouse, h.Rooms, false))
 	case "place":
 		res, err := g.Place(user, room, optValue(args, "item"), intArg(args, "x"), intArg(args, "y"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomPlaced(res.ItemName, res.X, res.Y, res.Room, collectedText(res.Settled)), res.Picture, nil)
+		embed, files := r.roomActionEmbed(i, msg.RoomPlaced(res.ItemName, res.X, res.Y, res.Room, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "move":
 		res, err := g.Move(user, room, intArg(args, "x"), intArg(args, "y"), intArg(args, "to_x"), intArg(args, "to_y"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomMoved(res.ItemName, res.X, res.Y, res.Room, res.Changed, collectedText(res.Settled)), res.Picture, nil)
+		embed, files := r.roomActionEmbed(i, msg.RoomMoved(res.ItemName, res.X, res.Y, res.Room, res.Changed, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "pickup":
 		res, err := g.PickUp(user, room, intArg(args, "x"), intArg(args, "y"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomPickedUp(res.ItemName, res.Room, collectedText(res.Settled)), res.Picture, nil)
+		embed, files := r.roomActionEmbed(i, msg.RoomPickedUp(res.ItemName, res.Room, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "hang":
 		res, err := g.Hang(user, room, optValue(args, "item"), optValue(args, "wall"), intArg(args, "column"), intArg(args, "row"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomHung(res.ItemName, res.Wall, res.X, res.Y, res.Room, collectedText(res.Settled)), res.Picture, nil)
+		embed, files := r.roomActionEmbed(i, msg.RoomHung(res.ItemName, res.Wall, res.X, res.Y, res.Room, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "unhang":
 		res, err := g.Unhang(user, room, optValue(args, "wall"), intArg(args, "column"), intArg(args, "row"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomUnhung(res.ItemName, res.Room, collectedText(res.Settled)), res.Picture, nil)
+		embed, files := r.roomActionEmbed(i, msg.RoomUnhung(res.ItemName, res.Room, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "floor", "wall":
 		kind := catalog.Floor
 		if sub == "wall" {
@@ -144,7 +150,8 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		return roomSay(s, i, sub, res.Changed, msg.RoomStyleSet(sub == "wall", res.ItemName, res.Room, res.Changed, collectedText(res.Settled)), res.Picture, nil)
+		embed, files := r.roomActionEmbed(i, msg.RoomStyleSet(sub == "wall", res.ItemName, res.Room, res.Changed, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
@@ -183,22 +190,13 @@ func optUser(opts []*discordgo.ApplicationCommandInteractionDataOption, name str
 	return optValue(opts, name)
 }
 
-// roomSay answers with the text and the picture of the room. Public only when the command is on the public list and it really did something.
-func roomSay(s *discordgo.Session, i *discordgo.InteractionCreate, command string, happened bool, text string, png []byte, rows []discordgo.MessageComponent) error {
+// roomSayEmbed answers with an embed and its room picture(s). Public only when the command is on the public list and it really did something.
+func roomSayEmbed(s *discordgo.Session, i *discordgo.InteractionCreate, command string, happened bool, embed *discordgo.MessageEmbed, files []embedFile, rows []discordgo.MessageComponent) error {
 	private := !(happened && publicRoomAnswers[command])
-	data := &discordgo.InteractionResponseData{Content: text, AllowedMentions: nobody(), Components: rows}
-	if private {
-		data.Flags = discordgo.MessageFlagsEphemeral
-	}
-	if png == nil {
-		data.Content += "\n" + msg.GalihNoPicture
-	} else {
-		data.Files = []*discordgo.File{{Name: "room.png", ContentType: "image/png", Reader: bytes.NewReader(png)}}
-	}
-	return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource, Data: data})
+	return replyEmbed(s, i, embed, private, files, rows)
 }
 
-// roomFailure answers a refused room change with its own private sentence. Only a real fault (a damaged or unsaveable record) comes back as an error to log.
+// roomFailure answers a refused room change with a private error embed. Only a real fault (a damaged or unsaveable record) comes back as an error to log.
 func roomFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, what string, err error) error {
 	text := map[error]string{
 		game.ErrNotStarted:    msg.GalihNotStarted,
@@ -220,7 +218,11 @@ func roomFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wha
 	}
 	for sentinel, t := range text {
 		if errors.Is(err, sentinel) {
-			return replyPrivate(s, i, t)
+			return replyEmbedPrivate(s, i, &discordgo.MessageEmbed{
+				Author:      embedAuthor(i, msg.RoomErrorHeader),
+				Description: t,
+				Color:       colorError,
+			})
 		}
 	}
 	return galihFailure(s, i, user, "room "+what, 0, err)
@@ -270,19 +272,104 @@ func (r *Router) roomChoices(i *discordgo.InteractionCreate) []*discordgo.Applic
 	return out
 }
 
-// roomViewText is the text under the picture of one room.
-func roomViewText(look game.RoomLook, grid bool) string {
-	shown := msg.RoomShown{
-		Owner: look.Owner, Mine: look.Mine, Room: look.Room, Rooms: look.Rooms, Floor: look.FloorName, Wall: look.WallName,
-		FreeTiles: look.FreeTiles, Grid: grid,
-	}
+// roomViewEmbed builds the embed for viewing one room, with the room picture inside it.
+func roomViewEmbed(i *discordgo.InteractionCreate, look game.RoomLook, grid bool) (*discordgo.MessageEmbed, []embedFile) {
+	pieces := make([]msg.RoomPiece, 0, len(look.Items))
 	for _, p := range look.Items {
-		shown.Pieces = append(shown.Pieces, msg.RoomPiece{Name: p.Name, X: p.X, Y: p.Y, W: p.W, D: p.D})
+		pieces = append(pieces, msg.RoomPiece{Name: p.Name, X: p.X, Y: p.Y, W: p.W, D: p.D})
 	}
+	hung := make([]msg.RoomHungPiece, 0, len(look.Decor))
 	for _, d := range look.Decor {
-		shown.Hung = append(shown.Hung, msg.RoomHungPiece{Name: d.Name, Wall: d.Wall, X: d.X, Y: d.Y})
+		hung = append(hung, msg.RoomHungPiece{Name: d.Name, Wall: d.Wall, X: d.X, Y: d.Y})
 	}
-	return msg.RoomView(shown, collectedText(look.Settled))
+
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.RoomEmbedHeader(look.Room+1, look.Rooms)),
+		Description: msg.RoomOwnerLine(look.Owner),
+		Color:       colorRoom,
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: msg.RoomFieldFloor, Value: look.FloorName, Inline: true},
+			{Name: msg.RoomFieldWall, Value: look.WallName, Inline: true},
+			{Name: msg.RoomFieldFree, Value: fmt.Sprintf("%d", look.FreeTiles), Inline: true},
+			{Name: msg.RoomFieldFurniture, Value: msg.RoomPiecesList(pieces)},
+		},
+		Footer: &discordgo.MessageEmbedFooter{Text: msg.RoomViewFooter},
+	}
+	if len(hung) > 0 {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
+			Name:  msg.RoomFieldDecor,
+			Value: msg.RoomDecorList(hung),
+		})
+	}
+	if settled := msg.RoomSettled(collectedText(look.Settled)); settled != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
+			Name:  msg.RoomFieldSettled,
+			Value: settled,
+		})
+	}
+	if grid {
+		embed.Footer = &discordgo.MessageEmbedFooter{Text: msg.RoomGridLegend}
+	}
+
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", look.Picture); ok {
+		files = append(files, f)
+	} else {
+		embed.Description += "\n" + msg.GalihNoPicture
+	}
+	return embed, files
+}
+
+// roomHouseEmbed builds the Tatsu-style embed for /room house, showing the joined isometric house inside the embed.
+func roomHouseEmbed(i *discordgo.InteractionCreate, h game.HouseLook) (*discordgo.MessageEmbed, []embedFile) {
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.RoomHouseHeader),
+		Title:       msg.RoomHouseTitle,
+		Description: msg.RoomHouseDescriptionText(h.Owner, h.Rooms, player.MaxRooms),
+		Color:       colorRoom,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.RoomHouseFooter},
+	}
+	if settled := msg.RoomSettled(collectedText(h.Settled)); settled != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
+			Name:  msg.RoomFieldSettled,
+			Value: settled,
+		})
+	}
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", h.Picture); ok {
+		files = append(files, f)
+	} else {
+		embed.Description += "\n" + msg.GalihNoPicture
+	}
+	return embed, files
+}
+
+// roomActionEmbed builds the private embed for a decorating action (place, move, pickup, hang, unhang, floor, wall),
+// attaching both the updated room image and a thumbnail of the item touched.
+func (r *Router) roomActionEmbed(i *discordgo.InteractionCreate, desc string, res game.RoomResult) (*discordgo.MessageEmbed, []embedFile) {
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.RoomDecorHeader),
+		Description: desc,
+		Color:       colorRoom,
+	}
+	if settled := msg.RoomSettled(collectedText(res.Settled)); settled != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
+			Name:  msg.RoomFieldSettled,
+			Value: settled,
+		})
+	}
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
+		files = append(files, f)
+	} else {
+		embed.Description += "\n" + msg.GalihNoPicture
+	}
+	if res.Item != "" && r.deps.Game != nil {
+		if f, ok := attachThumb(embed, "item.png", r.deps.Game.ItemPreview(res.Item)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
 }
 
 // onHouse stands for "the whole house" where a room number is expected.
@@ -385,20 +472,22 @@ func (r *Router) onRoomButton(s *discordgo.Session, i *discordgo.InteractionCrea
 		return
 	}
 	var (
-		text string
-		png  []byte
-		rows []discordgo.MessageComponent
-		err  error
+		embed *discordgo.MessageEmbed
+		files []embedFile
+		rows  []discordgo.MessageComponent
+		err   error
 	)
 	if b.House {
 		var h game.HouseLook
 		if h, err = r.deps.Game.House(viewer, b.Owner); err == nil {
-			text, png, rows = msg.RoomHouse(h.Owner, h.Rooms, player.MaxRooms, collectedText(h.Settled)), h.Picture, roomButtons(h.Owner, onHouse, h.Rooms, false)
+			embed, files = roomHouseEmbed(i, h)
+			rows = roomButtons(h.Owner, onHouse, h.Rooms, false)
 		}
 	} else {
 		var look game.RoomLook
 		if look, err = r.deps.Game.Look(viewer, b.Owner, b.Room, b.Grid); err == nil {
-			text, png, rows = roomViewText(look, b.Grid), look.Picture, roomButtons(look.Owner, look.Room, look.Rooms, b.Grid)
+			embed, files = roomViewEmbed(i, look, b.Grid)
+			rows = roomButtons(look.Owner, look.Room, look.Rooms, b.Grid)
 		}
 	}
 	if err != nil {
@@ -407,19 +496,7 @@ func (r *Router) onRoomButton(s *discordgo.Session, i *discordgo.InteractionCrea
 		}
 		return
 	}
-	if err := roomUpdate(s, i, text, png, rows); err != nil {
+	if err := updateEmbed(s, i, embed, files, rows); err != nil {
 		log.Error("could not update the message", "err", err)
 	}
-}
-
-// roomUpdate replaces the text, picture and buttons of the message a button is under. The old picture is removed first, or the new one would be added beside it.
-func roomUpdate(s *discordgo.Session, i *discordgo.InteractionCreate, text string, png []byte, rows []discordgo.MessageComponent) error {
-	none := []*discordgo.MessageAttachment{}
-	data := &discordgo.InteractionResponseData{Content: text, AllowedMentions: nobody(), Components: rows, Attachments: &none}
-	if png == nil {
-		data.Content += "\n" + msg.GalihNoPicture
-	} else {
-		data.Files = []*discordgo.File{{Name: "room.png", ContentType: "image/png", Reader: bytes.NewReader(png)}}
-	}
-	return s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: data})
 }

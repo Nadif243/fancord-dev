@@ -21,12 +21,17 @@ const (
 	dirWalls  = "wall_styles"
 	dirFurn   = "furniture"
 	dirDecor  = "wall_decor"
+	dirFoods  = "foods"
+	dirTokens = "tokens"
 
 	paletteFile = "palette.txt"
 )
 
 // maxGalihHeight keeps a Galih picture from being taller than the room's canvas can sensibly hold.
 const maxGalihHeight = 64
+
+// maxIconSize is the largest width and height allowed for a food or token icon.
+const maxIconSize = 32
 
 var idPattern = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 
@@ -38,6 +43,8 @@ type Library struct {
 	galih  map[string]*image.NRGBA
 	furn   map[string]*image.NRGBA
 	decor  map[string]*image.NRGBA
+	foods  map[string]*image.NRGBA
+	tokens map[string]*image.NRGBA
 }
 
 // Load reads every picture from fsys and checks it. It stops with ALL the problems it found, not only the first,
@@ -60,6 +67,10 @@ func Load(fsys fs.FS) (*Library, error) {
 	lib.furn, errs = loadDir(fsys, dirFurn, "furniture_", true, checkFurniture) // furniture may not be drawn yet
 	problems = append(problems, errs...)
 	lib.decor, errs = loadDir(fsys, dirDecor, "decor_", true, checkDecor) // wall decor may not be drawn yet either
+	problems = append(problems, errs...)
+	lib.foods, errs = loadDir(fsys, dirFoods, "food_", true, checkIcon) // food icons may not be drawn yet
+	problems = append(problems, errs...)
+	lib.tokens, errs = loadDir(fsys, dirTokens, "token_", true, checkIcon) // token icons may not be drawn yet
 	problems = append(problems, errs...)
 
 	if err := errors.Join(problems...); err != nil {
@@ -268,6 +279,22 @@ func checkDecor(img *image.NRGBA) error {
 	return nil
 }
 
+// checkIcon wants a food or token picture at most 32x32 pixels that shows something.
+func checkIcon(img *image.NRGBA) error {
+	b := img.Bounds()
+	if b.Dx() == 0 || b.Dy() == 0 || b.Dx() > maxIconSize || b.Dy() > maxIconSize {
+		return fmt.Errorf("an icon picture must be at most %dx%d, this is %dx%d", maxIconSize, maxIconSize, b.Dx(), b.Dy())
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if img.NRGBAAt(x, y).A != 0 {
+				return nil
+			}
+		}
+	}
+	return errors.New("the picture is empty")
+}
+
 // Palette is the palette the pictures must follow.
 func (l *Library) Palette() *Palette { return l.pal }
 
@@ -303,12 +330,23 @@ func (l *Library) Decor(id string) (*image.NRGBA, bool) { img, ok := l.decor[id]
 // Furniture gives a furniture picture by ID.
 func (l *Library) Furniture(id string) (*image.NRGBA, bool) { img, ok := l.furn[id]; return img, ok }
 
+// FoodIDs and TokenIDs list the food and token icons that exist.
+func (l *Library) FoodIDs() []string  { return sortedKeys(l.foods) }
+func (l *Library) TokenIDs() []string { return sortedKeys(l.tokens) }
+
+// Food and Token give one icon by ID.
+func (l *Library) Food(id string) (*image.NRGBA, bool)  { img, ok := l.foods[id]; return img, ok }
+func (l *Library) Token(id string) (*image.NRGBA, bool) { img, ok := l.tokens[id]; return img, ok }
+
 // Each calls fn for every picture with the folder it came from, in a steady order. The asset check uses it to look at every picture.
 func (l *Library) Each(fn func(folder, id string, img *image.NRGBA)) {
 	for _, d := range []struct {
 		folder string
 		m      map[string]*image.NRGBA
-	}{{dirGalih, l.galih}, {dirFloors, l.floors}, {dirWalls, l.walls}, {dirFurn, l.furn}, {dirDecor, l.decor}} {
+	}{
+		{dirGalih, l.galih}, {dirFloors, l.floors}, {dirWalls, l.walls},
+		{dirFurn, l.furn}, {dirDecor, l.decor}, {dirFoods, l.foods}, {dirTokens, l.tokens},
+	} {
 		for _, id := range sortedKeys(d.m) {
 			fn(d.folder, id, d.m[id])
 		}

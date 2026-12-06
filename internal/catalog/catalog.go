@@ -30,9 +30,9 @@ const (
 	Furniture Kind = "furniture"
 	// WallDecor hangs on one of the two back walls (posters, shelves, banners).
 	WallDecor Kind = "wall_decor"
-	// Food is eaten by Galih to raise bond. It has no picture of its own yet (an icon or emoji is shown), so it has no folder in assets/.
+	// Food is eaten by Galih to raise bond. Its icons live in assets/foods/.
 	Food Kind = "food"
-	// Token is something the game itself hands out and takes back, such as a gacha pull. Like food it has no folder in assets/.
+	// Token is something the game itself hands out and takes back, such as a gacha pull. Its icons live in assets/tokens/.
 	Token Kind = "token"
 )
 
@@ -173,8 +173,8 @@ var kindInfo = map[Kind]struct{ Prefix, Folder string }{
 	Wall:      {"wall_", "wall_styles"},
 	Furniture: {"furniture_", "furniture"},
 	WallDecor: {"decor_", "wall_decor"},
-	Food:      {"food_", ""},
-	Token:     {"token_", ""},
+	Food:      {"food_", "foods"},
+	Token:     {"token_", "tokens"},
 }
 
 // Folder is the assets folder that holds the pictures of a kind ("" for a kind with no pictures, or an unknown kind).

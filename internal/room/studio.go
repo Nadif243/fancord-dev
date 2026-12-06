@@ -49,9 +49,9 @@ type Studio struct {
 	cache *Cache
 }
 
-// NewStudio makes a studio. 64 pictures are kept, which is far more than the combinations of the test command.
+// NewStudio makes a studio. 128 pictures are kept so rooms, houses, item previews and shop shelves stay cached.
 func NewStudio(lib *Library) *Studio {
-	return &Studio{lib: lib, cache: NewCache(64)}
+	return &Studio{lib: lib, cache: NewCache(128)}
 }
 
 // Scenes, FloorIDs, WallIDs, GalihIDs and Backgrounds are what the command offers as choices.

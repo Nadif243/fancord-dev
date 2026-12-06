@@ -201,13 +201,13 @@ func crossCheck(lib *room.Library, cat *catalog.Catalog, opt Options, rep *Repor
 		switch {
 		case it.Status == catalog.Draft:
 			// still being made; nothing to say
-		case it.Kind != catalog.Furniture && it.Kind != catalog.WallDecor:
+		case it.Kind == catalog.Galih || it.Kind == catalog.Floor || it.Kind == catalog.Wall:
 			// a Galih, floor or wall cannot be drawn without its picture
 			rep.Errors = append(rep.Errors, line+" (a "+string(it.Kind)+" cannot be shown without it)")
 		case opt.Launch && it.Status == catalog.Live:
 			rep.Errors = append(rep.Errors, line+" (not allowed at launch)")
 		default:
-			rep.Warnings = append(rep.Warnings, line+"; a placeholder box is drawn until it exists")
+			rep.Warnings = append(rep.Warnings, line+"; a placeholder is drawn until it exists")
 		}
 	}
 

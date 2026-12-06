@@ -54,6 +54,10 @@ type GameService interface {
 	Gacha(userID string) (game.GachaView, error)
 	Pull(userID, pay string) (game.PullResult, error)
 	Craft(userID string, count int) (game.CraftResult, error)
+
+	// item and shop previews (see preview.go in the game package)
+	ItemPreview(id string) []byte
+	ShopShelf(v game.ShopView) []byte
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.

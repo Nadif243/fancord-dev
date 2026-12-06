@@ -23,10 +23,12 @@ type Saver interface {
 	Update(userID string, fn func(p *player.Player, exists bool) (bool, error)) error
 }
 
-// Painter is what the game needs to draw a room. *room.Studio satisfies it.
+// Painter is what the game needs to draw rooms, item previews and shop shelves. *room.Studio satisfies it.
 type Painter interface {
 	RenderRoom(l room.Layout, background string) ([]byte, error)
 	RenderHouse(rooms []room.Layout, background string) ([]byte, error)
+	RenderPreview(spec room.PreviewSpec) ([]byte, error)
+	RenderShelf(specs []room.PreviewSpec) ([]byte, error)
 }
 
 // ErrUnknownVariant means the chosen Galih is not one a new player may choose.

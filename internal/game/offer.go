@@ -287,40 +287,61 @@ const (
 )
 
 // OfferButton is the parsed payload of a game offer/confirmation button custom ID.
+// Owner is the Discord user ID of the player who opened the prompt, so other people in a public channel cannot click it.
 type OfferButton struct {
-	Kind OfferButtonKind
-	Slot int // counted from 0 (used by swap and extract buttons)
+	Kind  OfferButtonKind
+	Owner string
+	Slot  int // counted from 0 (used by swap and extract buttons)
 }
 
-func OfferSwapButtonID(slot int) string { return fmt.Sprintf("galih:offer:swap:%d", slot) }
-func OfferScrapButtonID() string        { return "galih:offer:scrap" }
-func ConfirmSwapID(slot int) string     { return fmt.Sprintf("galih:confirm:swap:%d", slot) }
-func ConfirmExtractID(slot int) string  { return fmt.Sprintf("galih:confirm:extract:%d", slot) }
-func CancelOfferButtonID() string       { return "galih:cancel" }
+func OfferSwapButtonID(owner string, slot int) string {
+	return fmt.Sprintf("galih:offer:swap:%s:%d", owner, slot)
+}
+func OfferScrapButtonID(owner string) string { return "galih:offer:scrap:" + owner }
+func ConfirmSwapID(owner string, slot int) string {
+	return fmt.Sprintf("galih:confirm:swap:%s:%d", owner, slot)
+}
+func ConfirmExtractID(owner string, slot int) string {
+	return fmt.Sprintf("galih:confirm:extract:%s:%d", owner, slot)
+}
+func CancelOfferButtonID(owner string) string { return "galih:cancel:" + owner }
+
+func isOwnerID(s string) bool {
+	if s == "" || len(s) > 20 {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 // ParseOfferButton parses a Discord component custom ID produced by this package.
 func ParseOfferButton(id string) (OfferButton, bool) {
-	switch id {
-	case "galih:offer:scrap":
-		return OfferButton{Kind: ButtonOfferScrap}, true
-	case "galih:cancel":
-		return OfferButton{Kind: ButtonCancel}, true
-	}
 	parts := strings.Split(id, ":")
-	if len(parts) != 4 || parts[0] != "galih" {
-		return OfferButton{}, false
-	}
-	slot, err := strconv.Atoi(parts[3])
-	if err != nil || slot < 0 || slot >= player.MaxGalih {
+	if len(parts) < 3 || parts[0] != "galih" {
 		return OfferButton{}, false
 	}
 	switch {
-	case parts[1] == "offer" && parts[2] == "swap":
-		return OfferButton{Kind: ButtonOfferSwap, Slot: slot}, true
-	case parts[1] == "confirm" && parts[2] == "swap":
-		return OfferButton{Kind: ButtonConfirmSwap, Slot: slot}, true
-	case parts[1] == "confirm" && parts[2] == "extract":
-		return OfferButton{Kind: ButtonConfirmExtract, Slot: slot}, true
+	case len(parts) == 3 && parts[1] == "cancel" && isOwnerID(parts[2]):
+		return OfferButton{Kind: ButtonCancel, Owner: parts[2]}, true
+	case len(parts) == 4 && parts[1] == "offer" && parts[2] == "scrap" && isOwnerID(parts[3]):
+		return OfferButton{Kind: ButtonOfferScrap, Owner: parts[3]}, true
+	case len(parts) == 5 && isOwnerID(parts[3]):
+		slot, err := strconv.Atoi(parts[4])
+		if err != nil || slot < 0 || slot >= player.MaxGalih {
+			return OfferButton{}, false
+		}
+		switch {
+		case parts[1] == "offer" && parts[2] == "swap":
+			return OfferButton{Kind: ButtonOfferSwap, Owner: parts[3], Slot: slot}, true
+		case parts[1] == "confirm" && parts[2] == "swap":
+			return OfferButton{Kind: ButtonConfirmSwap, Owner: parts[3], Slot: slot}, true
+		case parts[1] == "confirm" && parts[2] == "extract":
+			return OfferButton{Kind: ButtonConfirmExtract, Owner: parts[3], Slot: slot}, true
+		}
 	}
 	return OfferButton{}, false
 }

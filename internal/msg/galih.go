@@ -22,6 +22,7 @@ const (
 	GalihTrainSlotDescription  = "Galih yang dilatih (1 sampai 3); kosong = Galih pertama"
 	GalihNotStarted            = "Kamu belum mulai bermain. Pakai /galih start dulu."
 	GalihBadInput              = "Pilihan itu tidak dikenal. Pilih salah satu dari daftar."
+	GalihNotYourMenu           = "Menu ini milik pemain lain. Jalankan perintahmu sendiri."
 	galihFoodGone              = "Makananmu habis, jadi Galih hanya minum air. Ambil hadiah harian atau mingguan untuk dapat makanan lagi."
 	GalihDailyAlreadyTail      = "Kembali lagi setelah pukul 00.00 WIB."
 	GalihWeeklyAlreadyTail     = "Pekan baru mulai Senin pukul 00.00 WIB."

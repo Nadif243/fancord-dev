@@ -13,9 +13,13 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/player"
 )
 
-// publicRoomAnswers lists which /room commands answer in front of everybody. Looking at a room is for showing off; decorating is the player's own business and stays private.
+// publicRoomAnswers lists which /room commands answer in front of everybody when they actually did something. No-op answers (res.Changed == false) and refusals stay private.
 // To change who sees what, change this one list.
-var publicRoomAnswers = map[string]bool{"view": true, "house": true}
+var publicRoomAnswers = map[string]bool{
+	"view": true, "house": true,
+	"place": true, "move": true, "pickup": true,
+	"hang": true, "unhang": true, "floor": true, "wall": true,
+}
 
 // addRoom registers /room, the commands for looking at rooms and decorating them.
 func (r *Router) addRoom() {

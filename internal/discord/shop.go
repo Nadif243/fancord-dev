@@ -14,8 +14,8 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/player"
 )
 
-// addShop registers /shop: look at today's stock, buy an item, buy the next room. Everything it answers is seen only by the player,
-// so browsing and buying never fill the game channel.
+// addShop registers /shop: look at today's stock, buy an item, buy the next room.
+// Successful views and purchases are shown publicly in the game channel (with interactive menus locked to the player who opened them); refusals stay private.
 func (r *Router) addShop() {
 	sub := func(name, description string, options ...*discordgo.ApplicationCommandOption) *discordgo.ApplicationCommandOption {
 		return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: name, Description: description, Options: options}
@@ -55,7 +55,7 @@ func (r *Router) handleShop(s *discordgo.Session, i *discordgo.InteractionCreate
 			return shopFailure(s, i, user, "view", err)
 		}
 		embed, files := r.shopOverviewEmbed(i, v)
-		return replyEmbed(s, i, embed, true, files, shopOverviewComponents(v))
+		return replyEmbed(s, i, embed, false, files, shopOverviewComponents(user, v))
 	case "buy":
 		count := 1
 		for _, o := range opts[0].Options {
@@ -68,14 +68,14 @@ func (r *Router) handleShop(s *discordgo.Session, i *discordgo.InteractionCreate
 			return shopFailure(s, i, user, "buy", err)
 		}
 		embed, files := r.shopBoughtEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	case "room":
 		res, err := r.deps.Game.UnlockRoom(user)
 		if err != nil {
 			return shopFailure(s, i, user, "room", err)
 		}
 		embed, files := shopRoomEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
@@ -290,42 +290,43 @@ const (
 
 type shopComponent struct {
 	Kind  shopActionKind
+	Owner string
 	Item  string
 	Count int
 }
 
-const (
-	shopPickID = "shop:pick"
-	shopHomeID = "shop:home"
-	shopRoomID = "shop:room"
-)
-
-func shopBuyID(item string, count int) string {
-	return fmt.Sprintf("shop:buy:%s:%d", item, count)
+func shopPickID(owner string) string { return "shop:pick:" + owner }
+func shopHomeID(owner string) string { return "shop:home:" + owner }
+func shopRoomID(owner string) string { return "shop:room:" + owner }
+func shopBuyID(owner, item string, count int) string {
+	return fmt.Sprintf("shop:buy:%s:%s:%d", owner, item, count)
 }
 
 // parseShopComponent parses custom IDs belonging to the interactive shop embed.
 func parseShopComponent(id string) (shopComponent, bool) {
-	switch id {
-	case shopHomeID:
-		return shopComponent{Kind: shopActHome}, true
-	case shopPickID:
-		return shopComponent{Kind: shopActPick}, true
-	case shopRoomID:
-		return shopComponent{Kind: shopActRoom}, true
-	}
 	parts := strings.Split(id, ":")
-	if len(parts) == 4 && parts[0] == "shop" && parts[1] == "buy" && parts[2] != "" {
-		n, err := strconv.Atoi(parts[3])
+	if len(parts) < 3 || parts[0] != "shop" || !digits(parts[2], 20) {
+		return shopComponent{}, false
+	}
+	owner := parts[2]
+	switch {
+	case len(parts) == 3 && parts[1] == "home":
+		return shopComponent{Kind: shopActHome, Owner: owner}, true
+	case len(parts) == 3 && parts[1] == "pick":
+		return shopComponent{Kind: shopActPick, Owner: owner}, true
+	case len(parts) == 3 && parts[1] == "room":
+		return shopComponent{Kind: shopActRoom, Owner: owner}, true
+	case len(parts) == 5 && parts[1] == "buy" && parts[3] != "":
+		n, err := strconv.Atoi(parts[4])
 		if err == nil && n >= 1 && n <= game.MaxBuy {
-			return shopComponent{Kind: shopActBuy, Item: parts[2], Count: n}, true
+			return shopComponent{Kind: shopActBuy, Owner: owner, Item: parts[3], Count: n}, true
 		}
 	}
 	return shopComponent{}, false
 }
 
 // shopSelectRow builds the dropdown listing today's items (up to 25), optionally marking selectedID as active.
-func shopSelectRow(v game.ShopView, selectedID string) (discordgo.MessageComponent, bool) {
+func shopSelectRow(owner string, v game.ShopView, selectedID string) (discordgo.MessageComponent, bool) {
 	entries := shopAllEntries(v)
 	if len(entries) == 0 {
 		return nil, false
@@ -344,7 +345,7 @@ func shopSelectRow(v game.ShopView, selectedID string) (discordgo.MessageCompone
 		Components: []discordgo.MessageComponent{
 			discordgo.SelectMenu{
 				MenuType:    discordgo.StringSelectMenu,
-				CustomID:    shopPickID,
+				CustomID:    shopPickID(owner),
 				Placeholder: msg.ShopSelectPlaceholder,
 				Options:     opts,
 			},
@@ -352,9 +353,9 @@ func shopSelectRow(v game.ShopView, selectedID string) (discordgo.MessageCompone
 	}, true
 }
 
-func shopOverviewComponents(v game.ShopView) []discordgo.MessageComponent {
+func shopOverviewComponents(owner string, v game.ShopView) []discordgo.MessageComponent {
 	var rows []discordgo.MessageComponent
-	if sel, ok := shopSelectRow(v, ""); ok {
+	if sel, ok := shopSelectRow(owner, v, ""); ok {
 		rows = append(rows, sel)
 	}
 	if v.Room.Next > 0 {
@@ -363,7 +364,7 @@ func shopOverviewComponents(v game.ShopView) []discordgo.MessageComponent {
 				discordgo.Button{
 					Label:    msg.ShopButtonRoomLabel(v.Room.Next, v.Room.Price),
 					Style:    discordgo.PrimaryButton,
-					CustomID: shopRoomID,
+					CustomID: shopRoomID(owner),
 					Disabled: v.Coins < v.Room.Price,
 				},
 			},
@@ -372,9 +373,9 @@ func shopOverviewComponents(v game.ShopView) []discordgo.MessageComponent {
 	return rows
 }
 
-func shopItemComponents(v game.ShopView, e game.ShopEntry) []discordgo.MessageComponent {
+func shopItemComponents(owner string, v game.ShopView, e game.ShopEntry) []discordgo.MessageComponent {
 	var rows []discordgo.MessageComponent
-	if sel, ok := shopSelectRow(v, e.ID); ok {
+	if sel, ok := shopSelectRow(owner, v, e.ID); ok {
 		rows = append(rows, sel)
 	}
 	canBuy1 := e.Left != 0 && v.Coins >= e.Price
@@ -382,7 +383,7 @@ func shopItemComponents(v game.ShopView, e game.ShopEntry) []discordgo.MessageCo
 		discordgo.Button{
 			Label:    msg.ShopButtonBuyLabel(1, e.Price),
 			Style:    discordgo.SuccessButton,
-			CustomID: shopBuyID(e.ID, 1),
+			CustomID: shopBuyID(owner, e.ID, 1),
 			Disabled: !canBuy1,
 		},
 	}
@@ -391,14 +392,14 @@ func shopItemComponents(v game.ShopView, e game.ShopEntry) []discordgo.MessageCo
 		buttons = append(buttons, discordgo.Button{
 			Label:    msg.ShopButtonBuyLabel(5, e.Price*5),
 			Style:    discordgo.SuccessButton,
-			CustomID: shopBuyID(e.ID, 5),
+			CustomID: shopBuyID(owner, e.ID, 5),
 			Disabled: v.Coins < e.Price*5,
 		})
 	}
 	buttons = append(buttons, discordgo.Button{
 		Label:    msg.ShopButtonBack,
 		Style:    discordgo.SecondaryButton,
-		CustomID: shopHomeID,
+		CustomID: shopHomeID(owner),
 	})
 	rows = append(rows, discordgo.ActionsRow{Components: buttons})
 	return rows
@@ -413,7 +414,8 @@ func findShopEntry(v game.ShopView, id string) (game.ShopEntry, bool) {
 	return game.ShopEntry{}, false
 }
 
-// onShopComponent handles select-menu picks and Buy / Back / Unlock Room buttons on the private shop embed.
+// onShopComponent handles select-menu picks and Buy / Back / Unlock Room buttons on a shop embed.
+// Only the player who opened the shop may interact with it; anyone else gets a private notice.
 func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionCreate, sc shopComponent) {
 	log := r.log.With("component", "shop", "kind", sc.Kind)
 	defer recoverButton(s, i, log, msg.CommandFailed)
@@ -431,6 +433,14 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 	if !ok {
 		return
 	}
+	if user != sc.Owner {
+		_ = replyEmbedPrivate(s, i, &discordgo.MessageEmbed{
+			Author:      embedAuthor(i, msg.ShopErrorHeader),
+			Description: msg.GalihNotYourMenu,
+			Color:       colorError,
+		})
+		return
+	}
 
 	switch sc.Kind {
 	case shopActHome:
@@ -442,7 +452,7 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 			return
 		}
 		embed, files := r.shopOverviewEmbed(i, v)
-		if err := updateEmbed(s, i, embed, files, shopOverviewComponents(v)); err != nil {
+		if err := updateEmbed(s, i, embed, files, shopOverviewComponents(user, v)); err != nil {
 			log.Error("could not update shop overview", "err", err)
 		}
 
@@ -465,7 +475,7 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 			return
 		}
 		embed, files := r.shopItemEmbed(i, v, entry, "", v.Settled)
-		if err := updateEmbed(s, i, embed, files, shopItemComponents(v, entry)); err != nil {
+		if err := updateEmbed(s, i, embed, files, shopItemComponents(user, v, entry)); err != nil {
 			log.Error("could not update shop item", "err", err)
 		}
 
@@ -488,13 +498,13 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 		notice := msg.ShopBought(res.Name, res.Count, res.Spent, res.Coins, res.Left, nil)
 		if entry, found := findShopEntry(v, sc.Item); found {
 			embed, files := r.shopItemEmbed(i, v, entry, notice, res.Settled)
-			if err := updateEmbed(s, i, embed, files, shopItemComponents(v, entry)); err != nil {
+			if err := updateEmbed(s, i, embed, files, shopItemComponents(user, v, entry)); err != nil {
 				log.Error("could not update shop after buy", "err", err)
 			}
 			return
 		}
 		embed, files := r.shopBoughtEmbed(i, res)
-		if err := updateEmbed(s, i, embed, files, shopOverviewComponents(v)); err != nil {
+		if err := updateEmbed(s, i, embed, files, shopOverviewComponents(user, v)); err != nil {
 			log.Error("could not update shop receipt", "err", err)
 		}
 
@@ -510,7 +520,7 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 		backRow := []discordgo.MessageComponent{
 			discordgo.ActionsRow{
 				Components: []discordgo.MessageComponent{
-					discordgo.Button{Label: msg.ShopButtonBack, Style: discordgo.SecondaryButton, CustomID: shopHomeID},
+					discordgo.Button{Label: msg.ShopButtonBack, Style: discordgo.SecondaryButton, CustomID: shopHomeID(user)},
 				},
 			},
 		}

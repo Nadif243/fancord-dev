@@ -68,9 +68,9 @@ type GameClock interface {
 	Reset()
 }
 
-// publicAnswers lists which /galih commands answer in front of everybody when they did something. Everything else, and every refusal, is seen only by the player.
+// publicAnswers lists which /galih commands answer in front of everybody when they did something. Cooldown/already-done notices and refusals stay private.
 // To change who sees what, change this one list.
-var publicAnswers = map[string]bool{"daily": true, "weekly": true, "care": true, "train": true}
+var publicAnswers = map[string]bool{"status": true, "daily": true, "weekly": true, "care": true, "train": true}
 
 // addGame registers /galih. Its choices are read from the game once, here, so a new Galih in the catalog shows up after the next start of the bot.
 func (r *Router) addGame(g GameService) {

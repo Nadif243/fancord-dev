@@ -11,8 +11,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/msg"
 )
 
-// addGacha registers /gacha: look at the machine, pull, craft tickets. A pull is shown to everybody in the game channel (it is the fun part to watch);
-// looking and crafting are private.
+// addGacha registers /gacha: look at the machine, pull, craft tickets. Real actions and info are shown publicly in the game channel; refusals stay private.
 func (r *Router) addGacha() {
 	sub := func(name, description string, options ...*discordgo.ApplicationCommandOption) *discordgo.ApplicationCommandOption {
 		return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: name, Description: description, Options: options}
@@ -55,7 +54,7 @@ func (r *Router) handleGacha(s *discordgo.Session, i *discordgo.InteractionCreat
 			return gachaFailure(s, i, user, "info", err)
 		}
 		embed, files := r.gachaInfoEmbed(i, v)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	case "pull":
 		res, err := r.deps.Game.Pull(user, optValue(opts[0].Options, "pay"))
 		if err != nil {
@@ -75,7 +74,7 @@ func (r *Router) handleGacha(s *discordgo.Session, i *discordgo.InteractionCreat
 			return gachaFailure(s, i, user, "craft", err)
 		}
 		embed, files := r.gachaCraftEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }

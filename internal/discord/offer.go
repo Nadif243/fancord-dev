@@ -12,7 +12,7 @@ import (
 )
 
 // handleGalihOffer is /galih offer, swap, scrap, extract and apply: what to do with a Galih won while the team was full, and how trained points are moved.
-// Every answer is private: these are decisions about the player's own team.
+// Gameplay answers are shown publicly in the game channel (with interactive buttons locked to the player who ran the command); refusals stay private.
 func (r *Router) handleGalihOffer(s *discordgo.Session, i *discordgo.InteractionCreate, name string, opts []*discordgo.ApplicationCommandInteractionDataOption) error {
 	user, ok := galihUser(s, i)
 	if !ok {
@@ -36,7 +36,7 @@ func (r *Router) handleGalihOffer(s *discordgo.Session, i *discordgo.Interaction
 			return fail(err)
 		}
 		embed, files := r.offerViewEmbed(i, v)
-		return replyEmbed(s, i, embed, true, files, offerViewButtons(v))
+		return replyEmbed(s, i, embed, false, files, offerViewButtons(user, v))
 	case "swap":
 		if slot < 1 {
 			return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
@@ -47,17 +47,17 @@ func (r *Router) handleGalihOffer(s *discordgo.Session, i *discordgo.Interaction
 		}
 		if res.NeedsConfirm {
 			embed, files := r.swapAskEmbed(i, res)
-			return replyEmbed(s, i, embed, true, files, swapConfirmButtons(res.Slot))
+			return replyEmbed(s, i, embed, false, files, swapConfirmButtons(user, res.Slot))
 		}
 		embed, files := r.swapDoneEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	case "scrap":
 		res, err := r.deps.Game.Scrap(user)
 		if err != nil {
 			return fail(err)
 		}
 		embed, files := r.scrapDoneEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	case "extract":
 		if slot < 1 {
 			return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
@@ -68,10 +68,10 @@ func (r *Router) handleGalihOffer(s *discordgo.Session, i *discordgo.Interaction
 		}
 		if res.NeedsConfirm {
 			embed, files := r.extractAskEmbed(i, res)
-			return replyEmbed(s, i, embed, true, files, extractConfirmButtons(res.Slot, res.Price))
+			return replyEmbed(s, i, embed, false, files, extractConfirmButtons(user, res.Slot, res.Price))
 		}
 		embed, files := r.extractDoneEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	case "apply":
 		if slot == 0 {
 			slot = 1 // the Galih defaults to the first one, as in /galih train
@@ -84,7 +84,7 @@ func (r *Router) handleGalihOffer(s *discordgo.Session, i *discordgo.Interaction
 			return fail(err)
 		}
 		embed, files := r.applyDoneEmbed(i, res)
-		return replyEmbed(s, i, embed, true, files, nil)
+		return replyEmbed(s, i, embed, false, files, nil)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
@@ -273,46 +273,47 @@ func (r *Router) applyDoneEmbed(i *discordgo.InteractionCreate, res game.ApplyRe
 
 // ---- interactive buttons ----
 
-func offerViewButtons(v game.OfferView) []discordgo.MessageComponent {
+func offerViewButtons(owner string, v game.OfferView) []discordgo.MessageComponent {
 	var row discordgo.ActionsRow
 	for _, sl := range v.Slots {
 		row.Components = append(row.Components, discordgo.Button{
 			Label:    msg.OfferButtonSwapLabel(sl.Slot + 1),
 			Style:    discordgo.PrimaryButton,
-			CustomID: game.OfferSwapButtonID(sl.Slot),
+			CustomID: game.OfferSwapButtonID(owner, sl.Slot),
 		})
 	}
 	row.Components = append(row.Components, discordgo.Button{
 		Label:    msg.OfferButtonScrapLabel(v.Fragments),
 		Style:    discordgo.SecondaryButton,
-		CustomID: game.OfferScrapButtonID(),
+		CustomID: game.OfferScrapButtonID(owner),
 	})
 	return []discordgo.MessageComponent{row}
 }
 
-func swapConfirmButtons(slot int) []discordgo.MessageComponent {
+func swapConfirmButtons(owner string, slot int) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{
 		discordgo.ActionsRow{
 			Components: []discordgo.MessageComponent{
-				discordgo.Button{Label: msg.OfferButtonConfirmSwap, Style: discordgo.DangerButton, CustomID: game.ConfirmSwapID(slot)},
-				discordgo.Button{Label: msg.OfferButtonCancel, Style: discordgo.SecondaryButton, CustomID: game.CancelOfferButtonID()},
+				discordgo.Button{Label: msg.OfferButtonConfirmSwap, Style: discordgo.DangerButton, CustomID: game.ConfirmSwapID(owner, slot)},
+				discordgo.Button{Label: msg.OfferButtonCancel, Style: discordgo.SecondaryButton, CustomID: game.CancelOfferButtonID(owner)},
 			},
 		},
 	}
 }
 
-func extractConfirmButtons(slot, price int) []discordgo.MessageComponent {
+func extractConfirmButtons(owner string, slot, price int) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{
 		discordgo.ActionsRow{
 			Components: []discordgo.MessageComponent{
-				discordgo.Button{Label: msg.OfferButtonConfirmExtractLabel(price), Style: discordgo.DangerButton, CustomID: game.ConfirmExtractID(slot)},
-				discordgo.Button{Label: msg.OfferButtonCancel, Style: discordgo.SecondaryButton, CustomID: game.CancelOfferButtonID()},
+				discordgo.Button{Label: msg.OfferButtonConfirmExtractLabel(price), Style: discordgo.DangerButton, CustomID: game.ConfirmExtractID(owner, slot)},
+				discordgo.Button{Label: msg.OfferButtonCancel, Style: discordgo.SecondaryButton, CustomID: game.CancelOfferButtonID(owner)},
 			},
 		},
 	}
 }
 
 // onOfferButton handles the interactive buttons under /galih offer, /galih swap, and /galih extract.
+// Only the player who opened the prompt may click its buttons; anyone else gets a private notice.
 func (r *Router) onOfferButton(s *discordgo.Session, i *discordgo.InteractionCreate, b game.OfferButton) {
 	log := r.log.With("button", "offer", "kind", b.Kind, "slot", b.Slot)
 	defer recoverButton(s, i, log, msg.CommandFailed)
@@ -328,6 +329,10 @@ func (r *Router) onOfferButton(s *discordgo.Session, i *discordgo.InteractionCre
 	}
 	user, ok := galihUser(s, i)
 	if !ok {
+		return
+	}
+	if user != b.Owner {
+		_ = replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihNotYourMenu))
 		return
 	}
 	clearRows := []discordgo.MessageComponent{}
@@ -353,7 +358,7 @@ func (r *Router) onOfferButton(s *discordgo.Session, i *discordgo.InteractionCre
 		}
 		if res.NeedsConfirm {
 			embed, files := r.swapAskEmbed(i, res)
-			if err := updateEmbed(s, i, embed, files, swapConfirmButtons(res.Slot)); err != nil {
+			if err := updateEmbed(s, i, embed, files, swapConfirmButtons(user, res.Slot)); err != nil {
 				log.Error("could not update swap confirm", "err", err)
 			}
 			return

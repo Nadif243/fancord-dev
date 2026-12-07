@@ -14,9 +14,11 @@ type GalihAt struct {
 }
 
 // ItemAt is a piece of furniture whose back corner is on tile (X, Y) and that covers W x D tiles.
+// Right is true when the piece faces front-right (using <id>_right.png or a mirrored <id>_left.png).
 type ItemAt struct {
 	ID         string
 	X, Y, W, D int
+	Right      bool
 }
 
 // DecorAt is a decoration on a wall: Right says which wall, and it covers W x D cells with its top corner at column X, row Y (counted from 1, the column from the back corner).
@@ -44,7 +46,7 @@ func (l Layout) key(background string) string {
 		fmt.Fprintf(&b, "|g:%s@%d,%d", g.ID, g.X, g.Y)
 	}
 	for _, it := range l.Items {
-		fmt.Fprintf(&b, "|i:%s@%d,%d:%dx%d", it.ID, it.X, it.Y, it.W, it.D)
+		fmt.Fprintf(&b, "|i:%s@%d,%d:%dx%d:r=%t", it.ID, it.X, it.Y, it.W, it.D, it.Right)
 	}
 	for _, d := range l.Decor {
 		fmt.Fprintf(&b, "|d:%s@%t,%d,%d:%dx%d", d.ID, d.Right, d.X, d.Y, d.W, d.D)
@@ -91,7 +93,7 @@ func (s *Studio) artRoom(l Layout, bg color.Color) (*image.NRGBA, error) {
 	}
 	var items []Item
 	for _, it := range l.Items {
-		sprite, ok := s.lib.Furniture(it.ID)
+		sprite, ok := s.lib.FurnitureSprite(it.ID, it.Right)
 		if !ok {
 			sprite = placeholder(it.W, it.D)
 		}
@@ -99,11 +101,11 @@ func (s *Studio) artRoom(l Layout, bg color.Color) (*image.NRGBA, error) {
 	}
 	var decor []WallItem
 	for _, d := range l.Decor {
-		sprite, ok := s.lib.Decor(d.ID)
+		sprite, preShaded, ok := s.lib.DecorSprite(d.ID, d.Right)
 		if !ok {
-			sprite = decorPlaceholder(d.W, d.D)
+			sprite, preShaded = decorPlaceholder(d.W, d.D), false
 		}
-		decor = append(decor, WallItem{Sprite: sprite, Right: d.Right, DecorFootprint: DecorFootprint{X: d.X, Y: d.Y, W: d.W, D: d.D}})
+		decor = append(decor, WallItem{Sprite: sprite, Right: d.Right, PreShaded: preShaded, DecorFootprint: DecorFootprint{X: d.X, Y: d.Y, W: d.W, D: d.D}})
 	}
 	for _, g := range l.Galih {
 		sprite, ok := s.lib.Galih(g.ID)

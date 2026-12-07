@@ -94,7 +94,7 @@ func (s *Studio) artHouse(rooms []Layout, bg color.Color) (*image.NRGBA, error) 
 		}
 		var items []Item
 		for _, it := range l.Items {
-			sprite, ok := s.lib.Furniture(it.ID)
+			sprite, ok := s.lib.FurnitureSprite(it.ID, it.Right)
 			if !ok {
 				sprite = placeholder(it.W, it.D)
 			}
@@ -117,15 +117,15 @@ func (s *Studio) artHouse(rooms []Layout, bg color.Color) (*image.NRGBA, error) 
 		}
 		var decor []WallItem
 		for _, d := range l.Decor {
-			sprite, ok := s.lib.Decor(d.ID)
+			sprite, preShaded, ok := s.lib.DecorSprite(d.ID, d.Right)
 			if !ok {
-				sprite = decorPlaceholder(d.W, d.D)
+				sprite, preShaded = decorPlaceholder(d.W, d.D), false
 			}
 			dfp := DecorFootprint{X: d.X, Y: d.Y, W: d.W, D: d.D}
 			if !dfp.Valid() {
 				return nil, fmt.Errorf("room %d: invalid decor footprint %+v", idx+1, dfp)
 			}
-			decor = append(decor, WallItem{Sprite: sprite, Right: d.Right, DecorFootprint: dfp})
+			decor = append(decor, WallItem{Sprite: sprite, Right: d.Right, PreShaded: preShaded, DecorFootprint: dfp})
 		}
 
 		slot := houseSlots[idx]
@@ -204,7 +204,7 @@ func (s *Studio) artHouse(rooms []Layout, bg color.Color) (*image.NRGBA, error) 
 				continue
 			}
 			sprite := d.Sprite
-			if d.Right {
+			if d.Right && !d.PreShaded {
 				sprite = shadeMirror(sprite, s.lib.Palette())
 			}
 			dx, dy := decorSpot(d.DecorFootprint, d.Right)

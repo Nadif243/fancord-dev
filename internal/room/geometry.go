@@ -102,10 +102,16 @@ func (f DecorFootprint) Valid() bool {
 // DecorSize is the size a decoration's picture must have: w columns by d rows. It is as wide as its columns, and as tall as its rows plus the slope of the wall.
 func DecorSize(w, d int) (width, height int) { return WallW * w, DecorRowH*d + 8*w - 1 }
 
-// decorColumn says which rows of column x (counted from 0) of a w x d decoration's picture are inside the band that follows the wall: top..bottom, both included.
+// decorColumn says which rows of column x (counted from 0) of a left-wall w x d decoration's picture are inside the band that follows the wall: top..bottom, both included.
 // It is the wall strip's own slope (see wallColumn), carried across all the columns the decoration covers.
 func decorColumn(x, w, d int) (top, bottom int) {
 	top = 8*w - 1 - x/2
+	return top, top + DecorRowH*d - 1
+}
+
+// decorColumnRight is the horizontal mirror of decorColumn for a custom right-wall (_right.png) decoration, whose top and bottom edges slope down toward the right.
+func decorColumnRight(x, w, d int) (top, bottom int) {
+	top = x / 2
 	return top, top + DecorRowH*d - 1
 }
 

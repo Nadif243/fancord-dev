@@ -8,11 +8,13 @@ import (
 	"image/draw"
 )
 
-// WallItem is one decoration on a wall. Its picture is drawn for the left wall and must have the size DecorSize(W, D) says;
-// on the right wall the bot flips it and makes it darker, like the wall itself.
+// WallItem is one decoration on a wall. Its picture must have the size DecorSize(W, D) says.
+// When Right is true and PreShaded is false, the bot flips it and makes it darker for the right wall;
+// when PreShaded is true (a custom <id>_right.png), the picture is drawn on the right wall as-is.
 type WallItem struct {
-	Sprite *image.NRGBA
-	Right  bool
+	Sprite    *image.NRGBA
+	Right     bool
+	PreShaded bool
 	DecorFootprint
 }
 
@@ -59,7 +61,7 @@ func Render(sc Scene) (*image.NRGBA, error) {
 	// Wall decor sits on the walls, before the floor, so that the floor and the outline cover whatever reaches over their edge.
 	for _, it := range sc.Decor {
 		sprite := it.Sprite
-		if it.Right {
+		if it.Right && !it.PreShaded {
 			sprite = shadeMirror(sprite, sc.Palette)
 		}
 		x, y := decorSpot(it.DecorFootprint, it.Right)
@@ -145,6 +147,18 @@ func stamp(dst, src *image.NRGBA, x, y int) {
 			}
 		}
 	}
+}
+
+// flipH mirrors src left-to-right without changing its colors (used when rotating single-sprite furniture to face right).
+func flipH(src *image.NRGBA) *image.NRGBA {
+	b := src.Bounds()
+	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			out.SetNRGBA(x, y, src.NRGBAAt(b.Max.X-1-x, b.Min.Y+y))
+		}
+	}
+	return out
 }
 
 // shadeMirror is the picture of the right wall: the wall strip flipped left to right, with every color made darker.

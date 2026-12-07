@@ -25,7 +25,7 @@ func (s *Service) Layout(p player.Player, index int) (room.Layout, error) {
 		if !ok || it.Kind != catalog.Furniture || it.Footprint == nil {
 			return room.Layout{}, fmt.Errorf("placed item %q is not furniture in the catalog", pl.Item)
 		}
-		w, d := it.Footprint.W, it.Footprint.D
+		w, d := placedFootprint(it, pl.Facing)
 		if pl.X+w-1 > player.Grid || pl.Y+d-1 > player.Grid {
 			return room.Layout{}, fmt.Errorf("placed item %q does not fit at (%d,%d)", pl.Item, pl.X, pl.Y)
 		}
@@ -34,7 +34,7 @@ func (s *Service) Layout(p player.Player, index int) (room.Layout, error) {
 				taken[x][y] = true
 			}
 		}
-		l.Items = append(l.Items, room.ItemAt{ID: pl.Item, X: pl.X, Y: pl.Y, W: w, D: d})
+		l.Items = append(l.Items, room.ItemAt{ID: pl.Item, X: pl.X, Y: pl.Y, W: w, D: d, Right: pl.Facing == player.FacingRight})
 	}
 
 	if _, err := s.cells(r, -1); err != nil { // refuses a decoration that is not wall decor, or on a wall that does not exist

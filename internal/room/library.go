@@ -37,14 +37,18 @@ var idPattern = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 
 // Library is every picture the renderer can use, loaded and checked.
 type Library struct {
-	pal    *Palette
-	floors map[string]*image.NRGBA
-	walls  map[string]*image.NRGBA
-	galih  map[string]*image.NRGBA
-	furn   map[string]*image.NRGBA
-	decor  map[string]*image.NRGBA
-	foods  map[string]*image.NRGBA
-	tokens map[string]*image.NRGBA
+	pal        *Palette
+	floors     map[string]*image.NRGBA
+	walls      map[string]*image.NRGBA
+	galih      map[string]*image.NRGBA
+	furn       map[string]*image.NRGBA // default / _left furniture sprites
+	furnRight  map[string]*image.NRGBA // optional _right furniture sprites
+	furnFile   map[string]string       // filename stem for furn (e.g. "furniture_low_table_left" or "furniture_food_bowl")
+	decor      map[string]*image.NRGBA // default / _left wall decor sprites
+	decorRight map[string]*image.NRGBA // optional _right wall decor sprites
+	decorFile  map[string]string       // filename stem for decor
+	foods      map[string]*image.NRGBA
+	tokens     map[string]*image.NRGBA
 }
 
 // Load reads every picture from fsys and checks it. It stops with ALL the problems it found, not only the first,
@@ -64,9 +68,9 @@ func Load(fsys fs.FS) (*Library, error) {
 	problems = append(problems, errs...)
 	lib.galih, errs = loadDir(fsys, dirGalih, "galih_", false, checkGalih)
 	problems = append(problems, errs...)
-	lib.furn, errs = loadDir(fsys, dirFurn, "furniture_", true, checkFurniture) // furniture may not be drawn yet
+	lib.furn, lib.furnRight, lib.furnFile, errs = loadDirectionalDir(fsys, dirFurn, "furniture_", checkFurniture, checkFurniture) // furniture may not be drawn yet
 	problems = append(problems, errs...)
-	lib.decor, errs = loadDir(fsys, dirDecor, "decor_", true, checkDecor) // wall decor may not be drawn yet either
+	lib.decor, lib.decorRight, lib.decorFile, errs = loadDirectionalDir(fsys, dirDecor, "decor_", checkDecor, checkDecorRight) // wall decor may not be drawn yet either
 	problems = append(problems, errs...)
 	lib.foods, errs = loadDir(fsys, dirFoods, "food_", true, checkIcon) // food icons may not be drawn yet
 	problems = append(problems, errs...)
@@ -138,6 +142,88 @@ func loadDir(fsys fs.FS, dir, prefix string, mayBeEmpty bool, check func(*image.
 		problems = append(problems, fmt.Errorf("%s: no pictures found", dir))
 	}
 	return out, problems
+}
+
+// loadDirectionalDir loads a folder whose items may be stored either as a single <id>.png or as <id>_left.png (and optional <id>_right.png).
+// Both forms cannot be mixed for the same ID, and <id>_right.png requires <id>_left.png so every item has a left/default sprite.
+func loadDirectionalDir(fsys fs.FS, dir, prefix string, checkLeft, checkRight func(*image.NRGBA) error) (left, right map[string]*image.NRGBA, leftStem map[string]string, problems []error) {
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		return nil, nil, nil, []error{fmt.Errorf("%s: %w", dir, err)}
+	}
+	left = map[string]*image.NRGBA{}
+	right = map[string]*image.NRGBA{}
+	leftStem = map[string]string{}
+	plain := map[string]bool{}
+	explicitLeft := map[string]bool{}
+
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() && strings.HasPrefix(name, "README") {
+			continue
+		}
+		if e.IsDir() || !strings.HasSuffix(name, ".png") {
+			problems = append(problems, fmt.Errorf("%s/%s: only .png files belong here", dir, name))
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".png")
+		var (
+			id      = stem
+			isLeft  bool
+			isRight bool
+		)
+		switch {
+		case strings.HasSuffix(stem, "_left"):
+			id = strings.TrimSuffix(stem, "_left")
+			isLeft = true
+		case strings.HasSuffix(stem, "_right"):
+			id = strings.TrimSuffix(stem, "_right")
+			isRight = true
+		}
+		if !idPattern.MatchString(id) || !strings.HasPrefix(id, prefix) {
+			problems = append(problems, fmt.Errorf("%s/%s: the item ID %q must be lowercase letters, digits and _ (at most 40), starting with %q", dir, name, id, prefix))
+			continue
+		}
+		img, err := readPNG(fsys, dir+"/"+name)
+		if err == nil {
+			err = checkPixels(img)
+		}
+		if err == nil {
+			if isRight {
+				err = checkRight(img)
+			} else {
+				err = checkLeft(img)
+			}
+		}
+		if err != nil {
+			problems = append(problems, fmt.Errorf("%s/%s: %w", dir, name, err))
+			continue
+		}
+		switch {
+		case isRight:
+			right[id] = img
+		case isLeft:
+			left[id] = img
+			leftStem[id] = stem
+			explicitLeft[id] = true
+		default:
+			left[id] = img
+			leftStem[id] = stem
+			plain[id] = true
+		}
+	}
+
+	for id := range plain {
+		if explicitLeft[id] || right[id] != nil {
+			problems = append(problems, fmt.Errorf("%s/%s.png: do not mix %s.png with %s_left.png or %s_right.png", dir, id, id, id, id))
+		}
+	}
+	for id := range right {
+		if !explicitLeft[id] && !plain[id] {
+			problems = append(problems, fmt.Errorf("%s/%s_right.png: missing %s_left.png (the default/left sprite is required)", dir, id, id))
+		}
+	}
+	return left, right, leftStem, problems
 }
 
 func readPNG(fsys fs.FS, path string) (*image.NRGBA, error) {
@@ -252,9 +338,17 @@ func decorCells(width, height int) (w, d int, ok bool) {
 	return w, rest / DecorRowH, true
 }
 
-// checkDecor wants a picture of the size of some w x d decoration that only draws inside the band that follows the wall, and shows something.
-// (The band may be left partly empty: a poster does not have to fill its cells. Whether the size is the one the catalog says is for the asset check.)
+// checkDecor wants a picture of the size of some w x d left-wall decoration that only draws inside the slanted wall band and shows something.
 func checkDecor(img *image.NRGBA) error {
+	return checkDecorBand(img, decorColumn)
+}
+
+// checkDecorRight checks a custom right-wall (_right.png) decoration against the mirrored right-wall slanted band.
+func checkDecorRight(img *image.NRGBA) error {
+	return checkDecorBand(img, decorColumnRight)
+}
+
+func checkDecorBand(img *image.NRGBA, band func(x, w, d int) (top, bottom int)) error {
 	b := img.Bounds()
 	w, d, ok := decorCells(b.Dx(), b.Dy())
 	if !ok {
@@ -262,7 +356,7 @@ func checkDecor(img *image.NRGBA) error {
 	}
 	seen := false
 	for x := 0; x < b.Dx(); x++ {
-		top, bottom := decorColumn(x, w, d)
+		top, bottom := band(x, w, d)
 		for y := 0; y < b.Dy(); y++ {
 			if img.NRGBAAt(b.Min.X+x, b.Min.Y+y).A == 0 {
 				continue
@@ -324,11 +418,40 @@ func (l *Library) Galih(id string) (*image.NRGBA, bool) { img, ok := l.galih[id]
 // DecorIDs lists the wall decor pictures that exist.
 func (l *Library) DecorIDs() []string { return sortedKeys(l.decor) }
 
-// Decor gives a wall decor picture by ID.
+// Decor gives the left/default wall decor picture by ID (used for left wall and embed previews).
 func (l *Library) Decor(id string) (*image.NRGBA, bool) { img, ok := l.decor[id]; return img, ok }
 
-// Furniture gives a furniture picture by ID.
+// DecorSprite returns the sprite to hang on the left or right wall.
+// When right is true and a custom <id>_right.png exists, preShaded is true so the renderer draws it as-is without flipping or darkening.
+// Otherwise preShaded is false and the renderer mirrors and shades the left/default sprite.
+func (l *Library) DecorSprite(id string, right bool) (img *image.NRGBA, preShaded bool, ok bool) {
+	if right {
+		if r, found := l.decorRight[id]; found {
+			return r, true, true
+		}
+	}
+	img, ok = l.decor[id]
+	return img, false, ok
+}
+
+// Furniture gives the left/default furniture picture by ID (used for default facing and embed previews).
 func (l *Library) Furniture(id string) (*image.NRGBA, bool) { img, ok := l.furn[id]; return img, ok }
+
+// FurnitureSprite returns the sprite for a piece of furniture facing left (default) or right.
+// When right is true, a custom <id>_right.png is used if present; otherwise the left/default sprite is flipped horizontally.
+func (l *Library) FurnitureSprite(id string, right bool) (*image.NRGBA, bool) {
+	if right {
+		if r, ok := l.furnRight[id]; ok {
+			return r, true
+		}
+		if base, ok := l.furn[id]; ok {
+			return flipH(base), true
+		}
+		return nil, false
+	}
+	img, ok := l.furn[id]
+	return img, ok
+}
 
 // FoodIDs and TokenIDs list the food and token icons that exist.
 func (l *Library) FoodIDs() []string  { return sortedKeys(l.foods) }
@@ -338,17 +461,52 @@ func (l *Library) TokenIDs() []string { return sortedKeys(l.tokens) }
 func (l *Library) Food(id string) (*image.NRGBA, bool)  { img, ok := l.foods[id]; return img, ok }
 func (l *Library) Token(id string) (*image.NRGBA, bool) { img, ok := l.tokens[id]; return img, ok }
 
-// Each calls fn for every picture with the folder it came from, in a steady order. The asset check uses it to look at every picture.
+// Each calls fn for every picture with the folder it came from, in a steady order.
 func (l *Library) Each(fn func(folder, id string, img *image.NRGBA)) {
+	l.EachFile(func(folder, _, id string, img *image.NRGBA) { fn(folder, id, img) })
+}
+
+// EachFile calls fn for every loaded PNG with its folder, filename (e.g. "furniture_low_table_right.png"), base catalog ID, and image.
+// The asset check uses this so both _left and _right sprites are validated against the catalog and palette with exact file names.
+func (l *Library) EachFile(fn func(folder, file, id string, img *image.NRGBA)) {
 	for _, d := range []struct {
 		folder string
 		m      map[string]*image.NRGBA
 	}{
 		{dirGalih, l.galih}, {dirFloors, l.floors}, {dirWalls, l.walls},
-		{dirFurn, l.furn}, {dirDecor, l.decor}, {dirFoods, l.foods}, {dirTokens, l.tokens},
 	} {
 		for _, id := range sortedKeys(d.m) {
-			fn(d.folder, id, d.m[id])
+			fn(d.folder, id+".png", id, d.m[id])
+		}
+	}
+	for _, id := range sortedKeys(l.furn) {
+		stem := l.furnFile[id]
+		if stem == "" {
+			stem = id
+		}
+		fn(dirFurn, stem+".png", id, l.furn[id])
+		if r, ok := l.furnRight[id]; ok {
+			fn(dirFurn, id+"_right.png", id, r)
+		}
+	}
+	for _, id := range sortedKeys(l.decor) {
+		stem := l.decorFile[id]
+		if stem == "" {
+			stem = id
+		}
+		fn(dirDecor, stem+".png", id, l.decor[id])
+		if r, ok := l.decorRight[id]; ok {
+			fn(dirDecor, id+"_right.png", id, r)
+		}
+	}
+	for _, d := range []struct {
+		folder string
+		m      map[string]*image.NRGBA
+	}{
+		{dirFoods, l.foods}, {dirTokens, l.tokens},
+	} {
+		for _, id := range sortedKeys(d.m) {
+			fn(d.folder, id+".png", id, d.m[id])
 		}
 	}
 }

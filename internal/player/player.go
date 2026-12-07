@@ -34,6 +34,12 @@ const (
 	WallRight = "right"
 )
 
+// The two furniture orientations, as they are written in saves. Empty ("") means FacingLeft (the default W x D footprint).
+const (
+	FacingLeft  = "left"
+	FacingRight = "right"
+)
+
 // ErrCorrupt means the file cannot be trusted: it is not valid JSON, or breaks a rule of the record. It is never repaired automatically.
 var ErrCorrupt = errors.New("save is damaged")
 
@@ -65,11 +71,12 @@ type Galih struct {
 	Equipment map[string]string `json:"equipment,omitempty"` // stage 2
 }
 
-// Placed is one item standing in a room: its ID and the tile of its back corner, counted from 1.
+// Placed is one item standing in a room: its ID, the tile of its back corner (counted from 1), and optional facing.
 type Placed struct {
-	Item string `json:"item"`
-	X    int    `json:"x"`
-	Y    int    `json:"y"`
+	Item   string `json:"item"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Facing string `json:"facing,omitempty"` // "" or FacingLeft = default (W x D); FacingRight = rotated (D x W)
 }
 
 // Hung is one decoration on a wall of a room: its ID, which wall, and the cell of its top corner. The column is counted from the back corner and the row from the top, both from 1.
@@ -194,6 +201,9 @@ func (p Player) Validate() error {
 		for _, it := range r.Placed {
 			if it.Item == "" || it.X < 1 || it.X > Grid || it.Y < 1 || it.Y > Grid {
 				add("room %d has an item %q at (%d,%d), outside the %dx%d floor", n+1, it.Item, it.X, it.Y, Grid, Grid)
+			}
+			if it.Facing != "" && it.Facing != FacingLeft && it.Facing != FacingRight {
+				add("room %d has an item %q with unknown facing %q", n+1, it.Item, it.Facing)
 			}
 		}
 		for _, d := range r.Decor {

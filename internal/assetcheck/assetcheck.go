@@ -171,25 +171,26 @@ func crossCheck(lib *room.Library, cat *catalog.Catalog, opt Options, rep *Repor
 	hasPicture := map[string]bool{}
 
 	// 1. Every picture belongs to a catalog item of the right kind, and fits it.
-	lib.Each(func(folder, id string, img *image.NRGBA) {
+	lib.EachFile(func(folder, file, id string, img *image.NRGBA) {
 		hasPicture[id] = true
+		path := folder + "/" + file
 		// (A picture in the wrong folder cannot get here: Load already refuses an ID whose start does not match its folder, and the catalog ties each ID start to one kind.)
 		it, ok := cat.Get(id)
 		if !ok {
-			rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: there is no catalog entry with this ID", folder, id))
+			rep.Errors = append(rep.Errors, fmt.Sprintf("%s: there is no catalog entry with ID %q", path, id))
 			return
 		}
 		if it.Kind == catalog.Furniture {
 			if want := room.SpriteWidth(it.Footprint.W, it.Footprint.D); img.Bounds().Dx() != want {
-				rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: a %dx%d item needs a picture %d pixels wide, this one is %d", folder, id, it.Footprint.W, it.Footprint.D, want, img.Bounds().Dx()))
+				rep.Errors = append(rep.Errors, fmt.Sprintf("%s: a %dx%d item needs a picture %d pixels wide, this one is %d", path, it.Footprint.W, it.Footprint.D, want, img.Bounds().Dx()))
 			}
 		}
 		if it.Kind == catalog.WallDecor {
 			if w, h := room.DecorSize(it.Footprint.W, it.Footprint.D); img.Bounds().Dx() != w || img.Bounds().Dy() != h {
-				rep.Errors = append(rep.Errors, fmt.Sprintf("%s/%s.png: a decoration of %d columns by %d rows needs a picture %dx%d, this one is %dx%d", folder, id, it.Footprint.W, it.Footprint.D, w, h, img.Bounds().Dx(), img.Bounds().Dy()))
+				rep.Errors = append(rep.Errors, fmt.Sprintf("%s: a decoration of %d columns by %d rows needs a picture %dx%d, this one is %dx%d", path, it.Footprint.W, it.Footprint.D, w, h, img.Bounds().Dx(), img.Bounds().Dy()))
 			}
 		}
-		rep.Errors = append(rep.Errors, paletteProblems(fmt.Sprintf("%s/%s.png", folder, id), img, lib.Palette())...)
+		rep.Errors = append(rep.Errors, paletteProblems(path, img, lib.Palette())...)
 	})
 
 	// 2. Every catalog item has a picture, or is allowed not to have one yet.

@@ -20,9 +20,30 @@ var (
 	ErrNothingThere  = fmt.Errorf("%w: nothing stands on that tile", ErrBadInput)
 	ErrNotAStyle     = fmt.Errorf("%w: not a floor or wall style", ErrBadInput)
 	ErrStyleNotOwned = fmt.Errorf("%w: the player does not have that style", ErrBadInput)
+	ErrBadFacing     = fmt.Errorf("%w: facing must be left or right", ErrBadInput)
 	// ErrNoSuchPlayer is for looking at the room of somebody who has not started the game.
 	ErrNoSuchPlayer = fmt.Errorf("%w: that person has not started the game", ErrBadInput)
 )
+
+// placedFootprint returns the floor footprint (W along X, D along Y) of a placed furniture item, swapping W and D when facing right.
+func placedFootprint(it catalog.Item, facing string) (w, d int) {
+	w, d = it.Footprint.W, it.Footprint.D
+	if facing == player.FacingRight {
+		return d, w
+	}
+	return w, d
+}
+
+// normalizeFacing checks a requested facing and turns the default left facing into "" for compact saves.
+func normalizeFacing(facing string) (string, error) {
+	switch facing {
+	case "", player.FacingLeft:
+		return "", nil
+	case player.FacingRight:
+		return player.FacingRight, nil
+	}
+	return "", ErrBadFacing
+}
 
 // A grid of tiles, counted from 1 like everywhere else; index 0 is not used.
 type tileGrid [player.Grid + 1][player.Grid + 1]int
@@ -37,8 +58,9 @@ func (s *Service) tiles(r player.Room, skip int) (grid tileGrid, err error) {
 		if !ok || it.Kind != catalog.Furniture || it.Footprint == nil {
 			return grid, fmt.Errorf("placed item %q is not furniture in the catalog", pl.Item)
 		}
-		for x := pl.X; x < pl.X+it.Footprint.W && x <= player.Grid; x++ {
-			for y := pl.Y; y < pl.Y+it.Footprint.D && y <= player.Grid; y++ {
+		w, d := placedFootprint(it, pl.Facing)
+		for x := pl.X; x < pl.X+w && x <= player.Grid; x++ {
+			for y := pl.Y; y < pl.Y+d && y <= player.Grid; y++ {
 				grid[x][y] = n + 1
 			}
 		}
@@ -129,6 +151,7 @@ type RoomResult struct {
 	Item     string
 	ItemName string
 	Wall     string // for a decoration: which wall it hangs on (player.WallLeft or WallRight); for furniture, X and Y are floor tiles, for a decoration they are its column and row
+	Facing   string // for furniture: player.FacingLeft or player.FacingRight
 	X, Y     int    // where the piece stands now (not for a style)
 	Changed  bool   // false when the room was already like that
 	Picture  []byte
@@ -155,8 +178,13 @@ func (s *Service) roomChange(userID string, index int, fn func(p *player.Player,
 }
 
 // Place puts a piece of furniture the player owns, and that stands in no room yet, into room `index` (from 0) with its back corner on tile (x, y).
+// facing is "", player.FacingLeft, or player.FacingRight.
 // It must fit on the floor, touch no other piece, and leave at least as many free tiles as a player can have Galih, so that the Galih always have somewhere to stand.
-func (s *Service) Place(userID string, index int, item string, x, y int) (RoomResult, error) {
+func (s *Service) Place(userID string, index int, item string, x, y int, facing string) (RoomResult, error) {
+	norm, err := normalizeFacing(facing)
+	if err != nil {
+		return RoomResult{}, err
+	}
 	return s.roomChange(userID, index, func(p *player.Player, r *player.Room) (RoomResult, error) {
 		it, ok := s.cat.Get(item)
 		if !ok || it.Kind != catalog.Furniture || it.Footprint == nil {
@@ -165,7 +193,7 @@ func (s *Service) Place(userID string, index int, item string, x, y int) (RoomRe
 		if freeCopies(p, item) < 1 {
 			return RoomResult{}, ErrNotOwned
 		}
-		w, d := it.Footprint.W, it.Footprint.D
+		w, d := placedFootprint(it, norm)
 		grid, err := s.tiles(*r, -1)
 		if err != nil {
 			return RoomResult{}, err
@@ -177,14 +205,27 @@ func (s *Service) Place(userID string, index int, item string, x, y int) (RoomRe
 		if grid.freeTiles() < player.MaxGalih {
 			return RoomResult{}, ErrNoStanding
 		}
-		r.Placed = append(r.Placed, player.Placed{Item: item, X: x, Y: y})
-		return RoomResult{Item: item, ItemName: it.Title(), X: x, Y: y, Changed: true}, nil
+		r.Placed = append(r.Placed, player.Placed{Item: item, X: x, Y: y, Facing: norm})
+		outFacing := player.FacingLeft
+		if norm == player.FacingRight {
+			outFacing = player.FacingRight
+		}
+		return RoomResult{Item: item, ItemName: it.Title(), Facing: outFacing, X: x, Y: y, Changed: true}, nil
 	})
 }
 
 // Move moves the piece that covers tile (fromX, fromY) so that its back corner is on (toX, toY), in the same room.
-// A move to where the piece already stands changes nothing. Any part of the piece's old tiles counts as free for the move.
-func (s *Service) Move(userID string, index int, fromX, fromY, toX, toY int) (RoomResult, error) {
+// When facing is empty, the piece keeps its current facing; otherwise it switches to facing.
+// A move to where the piece already stands with the same facing changes nothing. Any part of the piece's old tiles counts as free for the move.
+func (s *Service) Move(userID string, index int, fromX, fromY, toX, toY int, facing string) (RoomResult, error) {
+	keepFacing := facing == ""
+	var reqFacing string
+	if !keepFacing {
+		var err error
+		if reqFacing, err = normalizeFacing(facing); err != nil {
+			return RoomResult{}, err
+		}
+	}
 	return s.roomChange(userID, index, func(p *player.Player, r *player.Room) (RoomResult, error) {
 		n, err := s.pieceAt(*r, fromX, fromY)
 		if err != nil {
@@ -192,16 +233,54 @@ func (s *Service) Move(userID string, index int, fromX, fromY, toX, toY int) (Ro
 		}
 		pl := r.Placed[n]
 		it, _ := s.cat.Get(pl.Item) // pieceAt has already checked that it is furniture in the catalog
+		newFacing := pl.Facing
+		if !keepFacing {
+			newFacing = reqFacing
+		}
+		w, d := placedFootprint(it, newFacing)
 		grid, err := s.tiles(*r, n)
 		if err != nil {
 			return RoomResult{}, err
 		}
-		if err := grid.checkSpot(it.Footprint.W, it.Footprint.D, toX, toY); err != nil {
+		if err := grid.checkSpot(w, d, toX, toY); err != nil {
 			return RoomResult{}, err
 		}
-		changed := pl.X != toX || pl.Y != toY
-		r.Placed[n].X, r.Placed[n].Y = toX, toY
-		return RoomResult{Item: pl.Item, ItemName: it.Title(), X: toX, Y: toY, Changed: changed}, nil
+		changed := pl.X != toX || pl.Y != toY || pl.Facing != newFacing
+		r.Placed[n].X, r.Placed[n].Y, r.Placed[n].Facing = toX, toY, newFacing
+		outFacing := player.FacingLeft
+		if newFacing == player.FacingRight {
+			outFacing = player.FacingRight
+		}
+		return RoomResult{Item: pl.Item, ItemName: it.Title(), Facing: outFacing, X: toX, Y: toY, Changed: changed}, nil
+	})
+}
+
+// Rotate flips the piece that covers tile (x, y) between facing left and facing right in place.
+// For a 2x1 piece this swaps its footprint to 1x2 (and back), checking bounds and collisions first.
+func (s *Service) Rotate(userID string, index int, x, y int) (RoomResult, error) {
+	return s.roomChange(userID, index, func(p *player.Player, r *player.Room) (RoomResult, error) {
+		n, err := s.pieceAt(*r, x, y)
+		if err != nil {
+			return RoomResult{}, err
+		}
+		pl := r.Placed[n]
+		it, _ := s.cat.Get(pl.Item)
+		newFacing := player.FacingRight
+		outFacing := player.FacingRight
+		if pl.Facing == player.FacingRight {
+			newFacing = ""
+			outFacing = player.FacingLeft
+		}
+		w, d := placedFootprint(it, newFacing)
+		grid, err := s.tiles(*r, n)
+		if err != nil {
+			return RoomResult{}, err
+		}
+		if err := grid.checkSpot(w, d, pl.X, pl.Y); err != nil {
+			return RoomResult{}, err
+		}
+		r.Placed[n].Facing = newFacing
+		return RoomResult{Item: pl.Item, ItemName: it.Title(), Facing: outFacing, X: pl.X, Y: pl.Y, Changed: true}, nil
 	})
 }
 
@@ -299,7 +378,8 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 	}
 	for _, pl := range r.Placed {
 		it, _ := s.cat.Get(pl.Item) // tiles has already checked every piece
-		look.Items = append(look.Items, PlacedView{Item: pl.Item, Name: it.Title(), X: pl.X, Y: pl.Y, W: it.Footprint.W, D: it.Footprint.D})
+		w, d := placedFootprint(it, pl.Facing)
+		look.Items = append(look.Items, PlacedView{Item: pl.Item, Name: it.Title(), X: pl.X, Y: pl.Y, W: w, D: d})
 	}
 	if _, err := s.cells(*r, -1); err != nil {
 		return RoomLook{}, err

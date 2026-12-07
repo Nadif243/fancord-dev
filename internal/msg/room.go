@@ -23,6 +23,11 @@ const (
 	RoomToXOption         = "Petak x tujuan (sudut belakang furnitur)"
 	RoomToYOption         = "Petak y tujuan (sudut belakang furnitur)"
 	RoomPickupDescription = "Ambil furnitur dari lantai (tetap jadi milikmu)"
+	RoomRotateDescription = "Putar arah hadap furnitur di lantai (kiri atau kanan)"
+	RoomFacingOption      = "Arah hadap furnitur (kosong = kiri / tetap)"
+	RoomFacingLeftChoice  = "Hadap kiri"
+	RoomFacingRightChoice = "Hadap kanan"
+	RoomBadFacing         = "Pilih arah hadap kiri atau kanan."
 	RoomFloorDescription  = "Ganti lantai ruangan"
 	RoomWallDescription   = "Ganti dinding ruangan"
 	RoomStyleOption       = "Pilihan yang kamu punya"
@@ -250,6 +255,15 @@ func RoomHouseDescriptionText(owner string, open, total int) string {
 		b.WriteString("\nBuka ruangan berikutnya di `/shop room`.")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// RoomRotated answers a piece rotated in place; facing is "left" or "right".
+func RoomRotated(name, facing string, x, y, room int, done []Collected) string {
+	dir := "kiri"
+	if facing == "right" {
+		dir = "kanan"
+	}
+	return collected(done) + fmt.Sprintf("**%s** di petak (%d,%d) diputar menghadap %s di %s.", escape(name), x, y, dir, inRoom(room))
 }
 
 // RoomSettled formats finished heavy trainings for a dedicated embed field, or "" when there are none.

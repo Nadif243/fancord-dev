@@ -17,7 +17,7 @@ import (
 // To change who sees what, change this one list.
 var publicRoomAnswers = map[string]bool{
 	"view": true, "house": true,
-	"place": true, "move": true, "pickup": true,
+	"place": true, "move": true, "rotate": true, "pickup": true,
 	"hang": true, "unhang": true, "floor": true, "wall": true,
 }
 
@@ -42,6 +42,12 @@ func (r *Router) addRoom() {
 				{Name: msg.RoomWallLeftChoice, Value: player.WallLeft}, {Name: msg.RoomWallRightChoice, Value: player.WallRight},
 			}}
 	}
+	facingOption := func() *discordgo.ApplicationCommandOption {
+		return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "facing", Description: msg.RoomFacingOption,
+			Choices: []*discordgo.ApplicationCommandOptionChoice{
+				{Name: msg.RoomFacingLeftChoice, Value: player.FacingLeft}, {Name: msg.RoomFacingRightChoice, Value: player.FacingRight},
+			}}
+	}
 	style := &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "style", Description: msg.RoomStyleOption, Required: true, Autocomplete: true}
 	r.add(&discordgo.ApplicationCommand{
 		Name:        "room",
@@ -57,9 +63,10 @@ func (r *Router) addRoom() {
 			),
 			sub("place", msg.RoomPlaceDescription,
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "item", Description: msg.RoomItemOption, Required: true, Autocomplete: true},
-				tile("x", msg.RoomXOption), tile("y", msg.RoomYOption), roomNumber()),
+				tile("x", msg.RoomXOption), tile("y", msg.RoomYOption), facingOption(), roomNumber()),
 			sub("move", msg.RoomMoveDescription,
-				tile("x", msg.RoomFromXOption), tile("y", msg.RoomFromYOption), tile("to_x", msg.RoomToXOption), tile("to_y", msg.RoomToYOption), roomNumber()),
+				tile("x", msg.RoomFromXOption), tile("y", msg.RoomFromYOption), tile("to_x", msg.RoomToXOption), tile("to_y", msg.RoomToYOption), facingOption(), roomNumber()),
+			sub("rotate", msg.RoomRotateDescription, tile("x", msg.RoomFromXOption), tile("y", msg.RoomFromYOption), roomNumber()),
 			sub("pickup", msg.RoomPickupDescription, tile("x", msg.RoomFromXOption), tile("y", msg.RoomFromYOption), roomNumber()),
 			sub("hang", msg.RoomHangDescription,
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "item", Description: msg.RoomDecorOption, Required: true, Autocomplete: true},
@@ -111,18 +118,25 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		embed, files := roomHouseEmbed(i, h)
 		return roomSayEmbed(s, i, sub, true, embed, files, roomButtons(h.Owner, onHouse, h.Rooms, false))
 	case "place":
-		res, err := g.Place(user, room, optValue(args, "item"), intArg(args, "x"), intArg(args, "y"))
+		res, err := g.Place(user, room, optValue(args, "item"), intArg(args, "x"), intArg(args, "y"), optValue(args, "facing"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
 		embed, files := r.roomActionEmbed(i, msg.RoomPlaced(res.ItemName, res.X, res.Y, res.Room, nil), res)
 		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "move":
-		res, err := g.Move(user, room, intArg(args, "x"), intArg(args, "y"), intArg(args, "to_x"), intArg(args, "to_y"))
+		res, err := g.Move(user, room, intArg(args, "x"), intArg(args, "y"), intArg(args, "to_x"), intArg(args, "to_y"), optValue(args, "facing"))
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
 		embed, files := r.roomActionEmbed(i, msg.RoomMoved(res.ItemName, res.X, res.Y, res.Room, res.Changed, nil), res)
+		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
+	case "rotate":
+		res, err := g.Rotate(user, room, intArg(args, "x"), intArg(args, "y"))
+		if err != nil {
+			return roomFailure(s, i, user, sub, err)
+		}
+		embed, files := r.roomActionEmbed(i, msg.RoomRotated(res.ItemName, res.Facing, res.X, res.Y, res.Room, nil), res)
 		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "pickup":
 		res, err := g.PickUp(user, room, intArg(args, "x"), intArg(args, "y"))
@@ -219,6 +233,7 @@ func roomFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wha
 		game.ErrNothingHung:   msg.RoomNothingHung,
 		game.ErrNotAStyle:     msg.RoomNotAStyle,
 		game.ErrStyleNotOwned: msg.RoomStyleNotOwned,
+		game.ErrBadFacing:     msg.RoomBadFacing,
 	}
 	for sentinel, t := range text {
 		if errors.Is(err, sentinel) {

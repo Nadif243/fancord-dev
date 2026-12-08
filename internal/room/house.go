@@ -314,9 +314,9 @@ func (s *Studio) artHouse(rooms []Layout, bg color.Color) (*image.NRGBA, error) 
 		stamp(dst, it.sprite, it.x, it.y)
 	}
 
-	// 6. Stamp crisp "ROOM N" pixel speech bubbles above each unlocked room's center.
+	// 6. Stamp crisp "KAMAR N" pixel speech bubbles above each unlocked room's center.
 	for idx, p := range prep {
-		drawRoomBubble(dst, "ROOM "+strconv.Itoa(idx+1), p.ox+cornerX, p.oy+bubbleTipY)
+		drawRoomBubble(dst, "KAMAR "+strconv.Itoa(idx+1), p.ox+cornerX, p.oy+bubbleTipY)
 	}
 	return dst, nil
 }
@@ -325,8 +325,26 @@ func (s *Studio) artHouse(rooms []Layout, bg color.Color) (*image.NRGBA, error) 
 // centered over the room's own back-middle floor area so each bubble clearly belongs to its room even in a 4-room house.
 const bubbleTipY = 82
 
-// bubbleGlyphs is a bold 5x7 pixel font for the "ROOM N" house labels.
+// bubbleGlyphs is a bold 5x7 pixel font for the "KAMAR N" house labels.
 var bubbleGlyphs = map[byte][7]string{
+	'K': {
+		"10001",
+		"10010",
+		"10100",
+		"11000",
+		"10100",
+		"10010",
+		"10001",
+	},
+	'A': {
+		"01110",
+		"10001",
+		"10001",
+		"11111",
+		"10001",
+		"10001",
+		"10001",
+	},
 	'R': {
 		"11110",
 		"10001",

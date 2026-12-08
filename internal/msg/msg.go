@@ -1377,9 +1377,9 @@ const (
 	GalihNoChannel  = "Game Galih belum siap dimainkan. Minta pengurus mengatur channel game lewat /setup."
 	GalihUnknown    = "Galih itu tidak bisa dipilih. Pilih salah satu dari daftar."
 	GalihSaveFailed = "Maaf, data permainanmu gagal disimpan. Coba lagi sebentar lagi."
-	GalihSaveDamage = "Data permainanmu bermasalah, jadi tidak aku ubah. Tolong hubungi pengurus."
-	GalihTooNew     = "Data permainanmu ditulis oleh versi bot yang lebih baru, jadi tidak aku ubah. Tolong hubungi pengurus."
-	GalihNoPicture  = "(Gambar ruangan belum bisa ditampilkan sekarang.)"
+	GalihSaveDamage = "Data permainanmu bermasalah, jadi tidak diubah. Tolong hubungi pengurus."
+	GalihTooNew     = "Data permainanmu ditulis oleh versi bot yang lebih baru, jadi tidak diubah. Tolong hubungi pengurus."
+	GalihNoPicture  = "(Gambar kamar belum bisa ditampilkan sekarang.)"
 )
 
 // GalihWrongChannel tells someone to play in the game channel.
@@ -1389,7 +1389,7 @@ func GalihWrongChannel(channelID string) string {
 
 // GalihStarted is the public welcome. The names come from the catalog (our own file), but are still escaped like any outside text.
 func GalihStarted(galih, gift string) string {
-	return "**" + escape(galih) + "** menjadi Galih pertamamu! Kamu juga mendapat hadiah gratis: **" + escape(gift) + "**. Ini ruanganmu:"
+	return "**" + escape(galih) + "** menjadi Galih pertamamu! Kamu juga mendapat hadiah gratis: **" + escape(gift) + "**. Ini kamarmu:"
 }
 
 // GalihAlready is the private answer to someone who has already started.

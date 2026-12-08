@@ -8,10 +8,10 @@ import (
 // The texts of /room (Indonesian). A working draft, like the rest of the game's wording.
 
 const (
-	RoomDescription       = "Atur dan lihat ruangan Galih"
-	RoomViewDescription   = "Lihat ruangan, milikmu atau milik orang lain"
-	RoomViewUserOption    = "Pemilik ruangan; kosong = ruanganmu"
-	RoomRoomOption        = "Nomor ruangan (1 sampai 4); kosong = ruangan pertama"
+	RoomDescription       = "Atur dan lihat kamar Galih"
+	RoomViewDescription   = "Lihat kamar, milikmu atau milik orang lain"
+	RoomViewUserOption    = "Pemilik kamar; kosong = kamarmu"
+	RoomRoomOption        = "Nomor kamar (1 sampai 4); kosong = kamar pertama"
 	RoomViewGridOption    = "Tulis nomor (x,y) di setiap petak lantai"
 	RoomPlaceDescription  = "Taruh furnitur dari koleksimu di lantai"
 	RoomItemOption        = "Furnitur yang ditaruh"
@@ -28,8 +28,8 @@ const (
 	RoomFacingLeftChoice  = "Hadap kiri"
 	RoomFacingRightChoice = "Hadap kanan"
 	RoomBadFacing         = "Pilih arah hadap kiri atau kanan."
-	RoomFloorDescription  = "Ganti lantai ruangan"
-	RoomWallDescription   = "Ganti dinding ruangan"
+	RoomFloorDescription  = "Ganti lantai kamar"
+	RoomWallDescription   = "Ganti dinding kamar"
 	RoomStyleOption       = "Pilihan yang kamu punya"
 	RoomHangDescription   = "Gantung hiasan dinding dari koleksimu"
 	RoomDecorOption       = "Hiasan dinding yang digantung"
@@ -39,22 +39,22 @@ const (
 	RoomColumnOption      = "Kolom (1 sampai 4, mulai dari sudut belakang)"
 	RoomRowOption         = "Baris (1 sampai 2, 1 = paling atas)"
 	RoomUnhangDescription = "Lepas hiasan dari dinding (tetap jadi milikmu)"
-	RoomHouseDescription  = "Lihat semua ruangan sekaligus"
+	RoomHouseDescription  = "Lihat semua kamar sekaligus"
 	RoomButtonHouse       = "Rumah"
-	RoomHouseHeader       = "Memilih Ruangan"
-	RoomHouseTitle        = "Pilih Ruangan!"
-	RoomDecorHeader       = "Dekorasi Ruangan"
-	RoomErrorHeader       = "Ruangan"
+	RoomHouseHeader       = "Memilih Kamar"
+	RoomHouseTitle        = "Pilih Kamar!"
+	RoomDecorHeader       = "Dekorasi Kamar"
+	RoomErrorHeader       = "Kamar"
 	RoomFieldFloor        = "Lantai"
 	RoomFieldWall         = "Dinding"
 	RoomFieldFree         = "Petak Kosong"
 	RoomFieldFurniture    = "Furnitur"
 	RoomFieldDecor        = "Hiasan Dinding"
 	RoomFieldSettled      = "Latihan Selesai"
-	RoomViewFooter        = "Gunakan tombol di bawah untuk berpindah ruangan atau melihat seluruh rumah."
-	RoomHouseFooter       = "Tekan tombol di bawah untuk membuka salah satu ruangan."
+	RoomViewFooter        = "Gunakan tombol di bawah untuk berpindah kamar atau melihat seluruh rumah."
+	RoomHouseFooter       = "Tekan tombol di bawah untuk membuka salah satu kamar."
 	RoomGridLegend        = "Angka lantai: x,y (x ke dinding kanan, y ke dinding kiri). Dinding: K = kiri, N = kanan, lalu kolom,baris."
-	RoomNoSuchRoom        = "Ruangan itu belum ada."
+	RoomNoSuchRoom        = "Kamar itu belum ada."
 	RoomNotFurniture      = "Itu bukan furnitur."
 	RoomNotOwned          = "Kamu tidak punya barang itu yang masih bebas. Yang sudah terpasang harus diambil dulu."
 	RoomNotDecor          = "Itu bukan hiasan dinding."
@@ -70,7 +70,7 @@ const (
 	RoomNoSuchPlayer      = "Orang itu belum mulai bermain game Galih."
 	roomGridLegend        = "Angka di lantai adalah x,y: x makin besar ke arah dinding kanan, y makin besar ke arah dinding kiri. Di dinding, K = kiri dan N = kanan, lalu kolom,baris (kolom 1 di sudut belakang, baris 1 paling atas)."
 	roomPlacedUnchanged   = "sudah ada di sana."
-	roomStyleUnchanged    = "Ruangan itu sudah memakainya."
+	roomStyleUnchanged    = "Kamar itu sudah memakainya."
 	roomListLimit         = 12 // how many pieces a room's text lists before it says "dan lainnya"
 )
 
@@ -117,7 +117,7 @@ type RoomShown struct {
 func RoomView(r RoomShown, done []Collected) string {
 	var b strings.Builder
 	b.WriteString(collected(done))
-	fmt.Fprintf(&b, "**Ruangan %d dari %d** milik <@%s>\n", r.Room+1, r.Rooms, r.Owner)
+	fmt.Fprintf(&b, "**Kamar %d dari %d** milik <@%s>\n", r.Room+1, r.Rooms, r.Owner)
 	fmt.Fprintf(&b, "Lantai: %s · Dinding: %s · Petak kosong: %d\n", escape(r.Floor), escape(r.Wall), r.FreeTiles)
 	if len(r.Pieces) == 0 {
 		b.WriteString("Isi: kosong")
@@ -149,7 +149,7 @@ func RoomView(r RoomShown, done []Collected) string {
 	return b.String()
 }
 
-func inRoom(room int) string { return fmt.Sprintf("ruangan %d", room+1) }
+func inRoom(room int) string { return fmt.Sprintf("kamar %d", room+1) }
 
 // RoomPlaced answers a piece put on the floor.
 func RoomPlaced(name string, x, y, room int, done []Collected) string {
@@ -183,7 +183,7 @@ func RoomStyleSet(isWall bool, name string, room int, changed bool, done []Colle
 
 // RoomHouse is the text under the picture of a whole house. open is how many rooms the owner has, total how many there can be.
 func RoomHouse(owner string, open, total int, done []Collected) string {
-	return collected(done) + fmt.Sprintf("**Seluruh rumah** milik <@%s>\nRuangan yang sudah dibuka: %d dari %d. Ruangan yang gelap belum dibuka.\nPilih ruangan dengan tombol di bawah.", owner, open, total)
+	return collected(done) + fmt.Sprintf("**Seluruh rumah** milik <@%s>\nKamar yang sudah dibuka: %d dari %d. Kamar yang gelap belum dibuka.\nPilih kamar dengan tombol di bawah.", owner, open, total)
 }
 
 // RoomHung answers a decoration hung on a wall; x is its column and y its row.
@@ -204,7 +204,7 @@ func RoomUnhung(name string, room int, done []Collected) string {
 
 // RoomEmbedHeader is the author label for a single-room embed.
 func RoomEmbedHeader(room, total int) string {
-	return fmt.Sprintf("Ruangan %d/%d", room, total)
+	return fmt.Sprintf("Kamar %d/%d", room, total)
 }
 
 // RoomOwnerLine identifies whose room is shown (Discord resolves <@id> inside embed descriptions without pinging).
@@ -247,12 +247,12 @@ func RoomDecorList(hung []RoomHungPiece) string {
 // RoomHouseDescriptionText builds the Tatsu-style numbered room list inside the /room house embed.
 func RoomHouseDescriptionText(owner string, open, total int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Rumah milik <@%s> · **%d/%d** ruangan terbuka\n\n", owner, open, total)
+	fmt.Fprintf(&b, "Rumah milik <@%s> · **%d/%d** kamar terbuka\n\n", owner, open, total)
 	for n := 1; n <= open; n++ {
-		fmt.Fprintf(&b, "**%d.** Ruangan %d\n", n, n)
+		fmt.Fprintf(&b, "**%d.** Kamar %d\n", n, n)
 	}
 	if open < total {
-		b.WriteString("\nBuka ruangan berikutnya di `/shop room`.")
+		b.WriteString("\nBuka kamar berikutnya di `/shop room`.")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

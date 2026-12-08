@@ -11,15 +11,15 @@ const (
 	GachaDescription      = "Tarik hadiah: dekorasi, furnitur, dan Galih baru"
 	GachaInfoDescription  = "Lihat biaya, peluang, dan isi gacha"
 	GachaPullDescription  = "Tarik satu kali"
-	GachaPayOption        = "Cara bayar (kosong = tiket kalau ada, kalau tidak koin)"
+	GachaPayOption        = "Cara bayar (kosong = kristal kalau ada, kalau tidak koin)"
 	GachaPayCoins         = "koin"
-	GachaPayTicket        = "tiket"
-	GachaCraftDescription = "Tukar pecahan jadi tiket tarik"
-	GachaCraftOption      = "Berapa tiket (kosong = 1)"
-	GachaOfferPending     = "Ada Galih menang yang masih menunggu keputusanmu. Selesaikan dulu dengan /galih offer sebelum menarik lagi."
-	GachaNoTicket         = "Kamu belum punya tiket tarik."
+	GachaPayTicket        = "kristal"
+	GachaCraftDescription = "Tukar fragmen jadi kristal"
+	GachaCraftOption      = "Berapa kristal (kosong = 1)"
+	GachaOfferPending     = "Ada Galih baru yang masih menunggu keputusanmu. Selesaikan dulu dengan /galih offer sebelum menarik lagi."
+	GachaNoTicket         = "Kamu belum punya kristal."
 	GachaNotEnoughCoins   = "Koinmu belum cukup untuk menarik."
-	GachaNotEnoughFrags   = "Pecahanmu belum cukup."
+	GachaNotEnoughFrags   = "Fragmenmu belum cukup."
 	GachaEmpty            = "Gacha sedang kosong. Coba lagi nanti."
 	gachaMore             = "dan %d lainnya"
 	gachaHave             = " (punya)"
@@ -27,21 +27,22 @@ const (
 	// Embed titles, labels, and copy.
 	GachaInfoHeader    = "Mesin Gacha"
 	GachaPullHeader    = "Hasil Gacha"
-	GachaCraftHeader   = "Tukar Tiket"
+	GachaCraftHeader   = "Tukar Kristal"
 	GachaErrorHeader   = "Gacha"
 	GachaFieldCoins    = "Koin"
-	GachaFieldTickets  = "Tiket"
-	GachaFieldFrags    = "Pecahan"
-	GachaFieldPity     = "Jaminan Langka"
+	GachaFieldTickets  = "Kristal"
+	GachaFieldFrags    = "Fragmen"
+	GachaFieldPity     = "Pity"
 	GachaFieldRare     = "Isi Gacha — Langka"
-	GachaFieldCommon   = "Isi Gacha — Biasa"
+	GachaFieldCommon   = "Isi Gacha — Umum"
 	GachaFieldKind     = "Jenis"
 	GachaFieldRarity   = "Kelangkaan"
 	GachaFieldPaid     = "Bayar"
-	GachaFieldFragLeft = "Sisa Pecahan"
-	GachaRarityCommon  = "Biasa"
+	GachaFieldFragLeft = "Sisa Fragmen"
+	GachaRarityCommon  = "Umum"
 	GachaRarityRare    = "Langka"
-	GachaRarityForced  = "Langka (Jaminan)"
+	GachaRaritySpecial = "Spesial"
+	GachaRarityForced  = "Langka (Pity)"
 )
 
 // Outcomes of a pull, as the text needs to tell them apart.
@@ -99,17 +100,17 @@ func GachaPoolField(lines []GachaPoolLine) string {
 func GachaInfoDesc(v GachaShown) string {
 	var b strings.Builder
 	if v.Offer != "" {
-		fmt.Fprintf(&b, "Galih **%s** masih menunggu keputusanmu (`/galih offer`). Kamu belum bisa menarik lagi sampai selesai.\n\n", escape(v.Offer))
+		fmt.Fprintf(&b, "Galih baru **%s** masih menunggu keputusanmu (`/galih offer`). Kamu belum bisa menarik lagi sampai selesai.\n\n", escape(v.Offer))
 	}
-	fmt.Fprintf(&b, "Biaya tarik: **%d koin** atau **1 tiket** · Peluang langka: **%d%%**\n", v.PullCost, v.RarePercent)
-	fmt.Fprintf(&b, "Jaminan: tarikan ke-**%d** tanpa barang langka pasti langka.\n", v.PityAfter)
-	fmt.Fprintf(&b, "Duplikat Galih/gaya jadi pecahan (**+%d** biasa, **+%d** langka). **%d pecahan** = 1 tiket (`/gacha craft`).", v.DupCommon, v.DupRare, v.CraftCost)
+	fmt.Fprintf(&b, "Biaya tarik: **%d koin** atau **1 kristal** · Peluang langka: **%d%%**\n", v.PullCost, v.RarePercent)
+	fmt.Fprintf(&b, "Pity: tarikan ke-**%d** tanpa barang langka pasti langka.\n", v.PityAfter)
+	fmt.Fprintf(&b, "Duplikat Galih/gaya jadi fragmen (**+%d** umum, **+%d** langka). **%d fragmen** = 1 kristal (`/gacha craft`).", v.DupCommon, v.DupRare, v.CraftCost)
 	return b.String()
 }
 
 // GachaInfoFooter builds the footer line of /gacha info.
 func GachaInfoFooter(pulls int) string {
-	return fmt.Sprintf("Total tarikan: %d · Pakai /gacha pull untuk menarik atau /gacha craft untuk tukar tiket.", pulls)
+	return fmt.Sprintf("Total tarikan: %d · Pakai /gacha pull untuk menarik atau /gacha craft untuk tukar kristal.", pulls)
 }
 
 // GachaPityText formats how many pulls remain until the next guaranteed rare.
@@ -120,14 +121,14 @@ func GachaPityText(untilRare int) string {
 // GachaInfo is the plain-text gacha window.
 func GachaInfo(v GachaShown, done []Collected) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Gacha** · %d koin · %d tiket · %d pecahan\n\n", v.Coins, v.Tickets, v.Fragments)
-	fmt.Fprintf(&b, "Satu tarikan: %d koin atau 1 tiket. Peluang barang langka: %d%%.\n", v.PullCost, v.RarePercent)
-	fmt.Fprintf(&b, "Kalau %d tarikan berturut-turut tidak langka, tarikan ke-%d pasti langka. Langka pasti dalam %d tarikan lagi.\n", v.PityAfter-1, v.PityAfter, v.UntilRare)
-	fmt.Fprintf(&b, "Dapat barang yang sudah kamu punya (Galih atau gaya lantai/dinding)? Jadi pecahan: biasa +%d, langka +%d. %d pecahan = 1 tiket (/gacha craft).\n", v.DupCommon, v.DupRare, v.CraftCost)
+	fmt.Fprintf(&b, "**Gacha** · %d koin · %d kristal · %d fragmen\n\n", v.Coins, v.Tickets, v.Fragments)
+	fmt.Fprintf(&b, "Satu tarikan: %d koin atau 1 kristal. Peluang barang langka: %d%%.\n", v.PullCost, v.RarePercent)
+	fmt.Fprintf(&b, "Kalau %d tarikan berturut-turut tidak langka, tarikan ke-%d pasti langka. Pity dalam %d tarikan lagi.\n", v.PityAfter-1, v.PityAfter, v.UntilRare)
+	fmt.Fprintf(&b, "Dapat barang yang sudah kamu punya (Galih atau gaya lantai/dinding)? Jadi fragmen: umum +%d, langka +%d. %d fragmen = 1 kristal (/gacha craft).\n", v.DupCommon, v.DupRare, v.CraftCost)
 	if v.Offer != "" {
-		fmt.Fprintf(&b, "\nGalih **%s** menunggu keputusanmu (/galih offer); kamu belum bisa menarik lagi sampai itu selesai.\n", escape(v.Offer))
+		fmt.Fprintf(&b, "\nGalih baru **%s** menunggu keputusanmu (/galih offer); kamu belum bisa menarik lagi sampai itu selesai.\n", escape(v.Offer))
 	}
-	fmt.Fprintf(&b, "\nIsi gacha:\nLangka: %s\nBiasa: %s", poolList(v.Rare, 500), poolList(v.Common, 700))
+	fmt.Fprintf(&b, "\nIsi gacha:\nLangka: %s\nUmum: %s", poolList(v.Rare, 500), poolList(v.Common, 700))
 	return collected(done) + b.String()
 }
 
@@ -161,7 +162,7 @@ func GachaPullOutcomeDesc(r PullShown) string {
 	case PullOffer:
 		return "Timmu sudah penuh! Galih ini menunggu keputusanmu di `/galih offer`."
 	case PullDuplicate:
-		return fmt.Sprintf("Kamu sudah punya ini — berubah jadi **+%d pecahan** (total **%d**).", r.Fragments, r.FragmentsTotal)
+		return fmt.Sprintf("Kamu sudah punya ini — berubah jadi **+%d fragmen** (total **%d**).", r.Fragments, r.FragmentsTotal)
 	default:
 		return "Sudah masuk ke tasmu."
 	}
@@ -170,7 +171,7 @@ func GachaPullOutcomeDesc(r PullShown) string {
 // GachaPullPaidText formats how the pull was paid and what remains.
 func GachaPullPaidText(r PullShown) string {
 	if r.Ticket {
-		return fmt.Sprintf("1 tiket (sisa %d)", r.Tickets)
+		return fmt.Sprintf("1 kristal (sisa %d)", r.Tickets)
 	}
 	return fmt.Sprintf("%d koin (sisa %d)", r.Spent, r.Coins)
 }
@@ -208,24 +209,24 @@ func GachaPulled(r PullShown, done []Collected) string {
 	case PullOffer:
 		b.WriteString("Timmu sudah penuh, jadi Galih ini menunggu keputusanmu (/galih offer). Kamu belum bisa menarik lagi sampai itu selesai.\n")
 	case PullDuplicate:
-		fmt.Fprintf(&b, "Kamu sudah punya ini, jadi +%d pecahan (total %d).\n", r.Fragments, r.FragmentsTotal)
+		fmt.Fprintf(&b, "Kamu sudah punya ini, jadi +%d fragmen (total %d).\n", r.Fragments, r.FragmentsTotal)
 	default:
 		b.WriteString("Sudah masuk ke tasmu.\n")
 	}
 	if r.Ticket {
-		fmt.Fprintf(&b, "Bayar: 1 tiket (sisa %d).", r.Tickets)
+		fmt.Fprintf(&b, "Bayar: 1 kristal (sisa %d).", r.Tickets)
 	} else {
 		fmt.Fprintf(&b, "Bayar: %d koin (sisa %d).", r.Spent, r.Coins)
 	}
 	if r.Forced {
-		b.WriteString(" Langka ini pasti karena aturan keberuntungan.")
+		b.WriteString(" Langka ini pasti dari pity.")
 	} else {
-		fmt.Fprintf(&b, " Langka pasti dalam %d tarikan lagi.", r.UntilRare)
+		fmt.Fprintf(&b, " Pity dalam %d tarikan lagi.", r.UntilRare)
 	}
 	return collected(done) + b.String()
 }
 
-// GachaCrafted is the answer to crafting tickets.
+// GachaCrafted is the answer to crafting pull crystals.
 func GachaCrafted(count, spent, fragments, tickets int, done []Collected) string {
-	return collected(done) + fmt.Sprintf("Kamu menukar **%d pecahan** jadi **%d tiket tarik**. Sisa pecahanmu **%d**, tiketmu **%d**.", spent, count, fragments, tickets)
+	return collected(done) + fmt.Sprintf("Kamu menukar **%d fragmen** jadi **%d kristal**. Sisa fragmenmu **%d**, kristalmu **%d**.", spent, count, fragments, tickets)
 }

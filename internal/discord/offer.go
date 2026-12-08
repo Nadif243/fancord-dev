@@ -122,7 +122,7 @@ func (r *Router) offerViewEmbed(i *discordgo.InteractionCreate, v game.OfferView
 		Color:  color,
 		Fields: []*discordgo.MessageEmbedField{
 			{Name: msg.OfferFieldBaseStats, Value: msg.OfferValueList(o.Base), Inline: true},
-			{Name: msg.OfferFieldScrapValue, Value: fmt.Sprintf("+%d pecahan", o.Fragments), Inline: true},
+			{Name: msg.OfferFieldScrapValue, Value: msg.OfferScrapValue(o.Fragments), Inline: true},
 			{Name: msg.OfferFieldTeam, Value: msg.OfferTeamField(o.Slots)},
 		},
 		Footer: &discordgo.MessageEmbedFooter{Text: msg.OfferFooter(o.Price)},

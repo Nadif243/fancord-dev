@@ -8,21 +8,21 @@ import (
 // The texts of the shop (Indonesian). The numbers in them come from the game; the wording is a working draft.
 
 const (
-	ShopDescription     = "Belanja barang, makanan, dan ruangan baru"
+	ShopDescription     = "Belanja barang, makanan, dan kamar baru"
 	ShopViewDescription = "Lihat dagangan hari ini"
 	ShopBuyDescription  = "Beli barang dari toko"
 	ShopItemOption      = "Barang yang dibeli (pilih dari daftar)"
 	ShopCountOption     = "Jumlahnya (kosong = 1)"
-	ShopRoomDescription = "Beli ruangan berikutnya"
+	ShopRoomDescription = "Beli kamar berikutnya"
 	ShopNotForSale      = "Barang itu tidak dijual hari ini. Lihat dagangan dengan /shop view."
-	ShopSoldOut         = "Jatahmu untuk barang itu hari ini sudah habis. Stok baru datang setelah pukul 00.00 WIB."
+	ShopSoldOut         = "Stok barang itu untuk hari ini sudah habis. Stok baru datang setelah pukul 00.00 WIB."
 	ShopNotEnoughCoins  = "Koinmu belum cukup."
 	ShopAlreadyHave     = "Kamu sudah punya gaya itu."
-	ShopNoMoreRooms     = "Semua ruanganmu sudah terbuka."
+	ShopNoMoreRooms     = "Semua kamarmu sudah terbuka."
 	shopRotatingTitle   = "Dagangan hari ini (ganti tiap hari pukul 00.00 WIB, sama untuk semua orang):"
 	shopRotatingEmpty   = "Hari ini tidak ada dagangan khusus."
 	shopAlwaysTitle     = "Selalu ada:"
-	shopAllRooms        = "Semua ruangan sudah terbuka."
+	shopAllRooms        = "Semua kamar sudah terbuka."
 	shopRarityRare      = " (langka)"
 	shopMoreLines       = "…dan %d lainnya (tidak muat)"
 	shopLineSoldOut     = "habis untuk hari ini"
@@ -32,17 +32,17 @@ const (
 	ShopEmbedHeader       = "Toko Harian"
 	ShopDetailHeader      = "Detail Barang"
 	ShopBoughtHeader      = "Pembelian Berhasil"
-	ShopRoomHeader        = "Ruangan Baru"
+	ShopRoomHeader        = "Kamar Baru"
 	ShopErrorHeader       = "Toko"
 	ShopFieldRotating     = "Dagangan Hari Ini"
 	ShopFieldAlways       = "Selalu Ada"
-	ShopFieldRoom         = "Ruangan Berikutnya"
+	ShopFieldRoom         = "Kamar Berikutnya"
 	ShopFieldKind         = "Jenis"
 	ShopFieldPrice        = "Harga"
 	ShopFieldWallet       = "Koinmu"
 	ShopFieldStock        = "Stok Hari Ini"
 	ShopFieldOwned        = "Dimiliki"
-	ShopFieldRemaining    = "Sisa Jatah"
+	ShopFieldRemaining    = "Sisa Stok"
 	ShopViewFooter        = "Stok berganti pukul 00.00 WIB · Pilih barang di bawah untuk pratinjau & beli."
 	ShopDetailFooter      = "Gunakan tombol di bawah untuk membeli, atau pilih barang lain dari menu."
 	ShopSelectPlaceholder = "Pilih barang untuk pratinjau & beli..."
@@ -89,7 +89,7 @@ func ShopKindLabel(kind string) string {
 	case "food":
 		return "Makanan"
 	case "token":
-		return "Tiket"
+		return "Kristal"
 	default:
 		return kind
 	}
@@ -171,12 +171,12 @@ func ShopNumberedLines(lines []ShopLine, startNum int) string {
 	return b.String()
 }
 
-// ShopRoomField formats the "Ruangan Berikutnya" field value.
+// ShopRoomField formats the "Kamar Berikutnya" field value.
 func ShopRoomField(have, maxRooms, next, price int) string {
 	if next == 0 {
 		return fmt.Sprintf("%s (%d/%d)", shopAllRooms, have, maxRooms)
 	}
-	return fmt.Sprintf("Ruangan %d — **%d koin** (terbuka %d/%d)", next, price, have, maxRooms)
+	return fmt.Sprintf("Kamar %d — **%d koin** (terbuka %d/%d)", next, price, have, maxRooms)
 }
 
 // ShopButtonBuyLabel formats a Buy button label such as "Beli ×1 (120 koin)".
@@ -186,7 +186,7 @@ func ShopButtonBuyLabel(count, total int) string {
 
 // ShopButtonRoomLabel formats the Unlock Room button label.
 func ShopButtonRoomLabel(room, price int) string {
-	return fmt.Sprintf("Beli Ruangan %d (%d koin)", room, price)
+	return fmt.Sprintf("Beli Kamar %d (%d koin)", room, price)
 }
 
 func shopLine(l ShopLine) string {
@@ -243,7 +243,7 @@ func ShopView(v ShopShown, done []Collected) string {
 	if v.RoomNext == 0 {
 		b.WriteString(shopAllRooms)
 	} else {
-		fmt.Fprintf(&b, "Ruangan %d dijual %d koin (/shop room).", v.RoomNext, v.RoomPrice)
+		fmt.Fprintf(&b, "Kamar %d dijual %d koin (/shop room).", v.RoomNext, v.RoomPrice)
 	}
 	b.WriteString("\nBeli dengan /shop buy.")
 	return collected(done) + b.String()
@@ -258,14 +258,14 @@ func ShopBought(name string, count, spent, coins, left int, done []Collected) st
 	text += fmt.Sprintf(" seharga %d koin. Sisa koinmu: %d.", spent, coins)
 	switch {
 	case left == 0:
-		text += " Jatah hari ini habis."
+		text += " Stok hari ini habis."
 	case left > 0:
-		text += fmt.Sprintf(" Jatah hari ini tinggal %d.", left)
+		text += fmt.Sprintf(" Sisa stok hari ini: %d.", left)
 	}
 	return collected(done) + text
 }
 
 // ShopRoomUnlocked is the answer to buying a room.
 func ShopRoomUnlocked(room, spent, coins int, done []Collected) string {
-	return collected(done) + fmt.Sprintf("Ruangan %d terbuka! Harganya %d koin, sisa koinmu %d. Isi dengan /room place dan /room hang.", room, spent, coins)
+	return collected(done) + fmt.Sprintf("Kamar %d terbuka! Harganya %d koin, sisa koinmu %d. Isi dengan /room place dan /room hang.", room, spent, coins)
 }

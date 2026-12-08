@@ -16,8 +16,8 @@ const (
 	GalihDailyDescription      = "Ambil hadiah harian (ganti hari pukul 00.00 WIB)"
 	GalihWeeklyDescription     = "Ambil hadiah mingguan (ganti pekan Senin pukul 00.00 WIB)"
 	GalihCareDescription       = "Beri makan semua Galih-mu"
-	GalihTrainDescription      = "Latih salah satu kemampuan Galih"
-	GalihTrainStatDescription  = "Kemampuan yang dilatih"
+	GalihTrainDescription      = "Latih salah satu stat Galih"
+	GalihTrainStatDescription  = "Stat yang dilatih"
 	GalihTrainHeavyDescription = "Latihan berat: butuh beberapa jam, hasilnya lebih besar"
 	GalihTrainSlotDescription  = "Galih yang dilatih (1 sampai 3); kosong = Galih pertama"
 	GalihNotStarted            = "Kamu belum mulai bermain. Pakai /galih start dulu."
@@ -47,20 +47,20 @@ const (
 	GalihStatusFooter    = "Pakai /galih daily, /galih care, /galih train, atau /room view."
 	GalihDailyHeader     = "Hadiah Harian"
 	GalihWeeklyHeader    = "Hadiah Mingguan"
-	GalihCareHeader      = "Perawatan Galih"
+	GalihCareHeader      = "Rawat Galih"
 	GalihTrainHeader     = "Latihan Galih"
 	GalihErrorHeader     = "Galih"
 	GalihFieldCoins      = "Koin"
-	GalihFieldFrags      = "Pecahan"
+	GalihFieldFrags      = "Fragmen"
 	GalihFieldStreak     = "Streak"
 	GalihFieldClaims     = "Harian / Mingguan"
-	GalihFieldCare       = "Perawatan"
+	GalihFieldCare       = "Rawat"
 	GalihFieldTrain      = "Latihan Instan"
 	GalihFieldFoods      = "Makanan"
-	GalihFieldExtracts   = "Item Ekstrak"
+	GalihFieldExtracts   = "Esensi"
 	GalihFieldReward     = "Hadiah"
 	GalihFieldCareResult = "Hasil Perawatan"
-	GalihFieldStat       = "Kemampuan"
+	GalihFieldStat       = "Stat"
 	GalihFieldUntil      = "Selesai"
 	GalihFieldLeft       = "Sisa Hari Ini"
 )
@@ -170,7 +170,7 @@ func GalihStatus(st Status, done []Collected) string {
 	fmt.Fprintf(&b, "Perawatan tersisa: %dx · Latihan instan tersisa: %dx\n", st.CareLeft, st.TrainLeft)
 	for _, g := range st.Galih {
 		b.WriteString("\n")
-		fmt.Fprintf(&b, "**%d. %s** · ikatan %s\n", g.Slot+1, escape(g.Name), bondText(g.Level, g.Progress, g.Need))
+		fmt.Fprintf(&b, "**%d. %s** · afeksi %s\n", g.Slot+1, escape(g.Name), bondText(g.Level, g.Progress, g.Need))
 		parts := make([]string, 0, len(g.Stats))
 		for _, s := range g.Stats {
 			p := fmt.Sprintf("%s %d", s.Label, s.Base+s.Trained)
@@ -180,13 +180,13 @@ func GalihStatus(st Status, done []Collected) string {
 			parts = append(parts, p)
 		}
 		b.WriteString(strings.Join(parts, " · ") + "\n")
-		fmt.Fprintf(&b, "Batas latihan tiap kemampuan: +%d\n", g.Cap)
+		fmt.Fprintf(&b, "Batas latihan tiap stat: +%d\n", g.Cap)
 		if g.Training != "" {
 			fmt.Fprintf(&b, "Latihan berat: **%s**, selesai %s\n", g.Training, discordStamp(g.Until))
 		}
 	}
 	if st.Offer != "" {
-		fmt.Fprintf(&b, "\nGalih **%s** menunggu keputusanmu (/galih offer).\n", escape(st.Offer))
+		fmt.Fprintf(&b, "\nGalih baru **%s** menunggu keputusanmu (/galih offer).\n", escape(st.Offer))
 	}
 	// the foods go last; the extracted-stat items get what is left, so the screen never passes Discord's limit
 	var foods strings.Builder
@@ -217,7 +217,7 @@ func extractLines(items [][]StatPart, room int) string {
 	b.WriteString("\n")
 	shown := 0
 	for n, e := range items {
-		line := fmt.Sprintf("Item ekstrak %d: %s\n", n+1, plusList(e))
+		line := fmt.Sprintf("Esensi #%d: %s\n", n+1, plusList(e))
 		// keep room for the "left out" line
 		if len([]rune(b.String()))+len([]rune(line))+extractMoreRoom > room {
 			break
@@ -226,7 +226,7 @@ func extractLines(items [][]StatPart, room int) string {
 		shown++
 	}
 	if shown < len(items) {
-		fmt.Fprintf(&b, "…dan %d item ekstrak lainnya (nomor %d–%d, tetap bisa dipakai).\n", len(items)-shown, shown+1, len(items))
+		fmt.Fprintf(&b, "…dan %d esensi lainnya (nomor %d–%d, tetap bisa dipakai).\n", len(items)-shown, shown+1, len(items))
 	}
 	return b.String()
 }
@@ -322,12 +322,12 @@ func GalihCare(c Care, done []Collected) string {
 		} else {
 			fmt.Fprintf(&b, "• **%s** makan %s", escape(g.Galih), escape(g.Food))
 		}
-		fmt.Fprintf(&b, " (+%d ikatan) · %s", g.Points, bondText(g.Level, g.Progress, g.Need))
+		fmt.Fprintf(&b, " (+%d afeksi) · %s", g.Points, bondText(g.Level, g.Progress, g.Need))
 		if g.LevelsGained > 0 {
 			b.WriteString(" · naik level!")
 		}
 		if g.Decayed > 0 {
-			fmt.Fprintf(&b, " · -%d ikatan karena terlalu lama hanya minum air", g.Decayed)
+			fmt.Fprintf(&b, " · -%d afeksi karena terlalu lama hanya minum air", g.Decayed)
 		}
 		b.WriteString("\n")
 	}
@@ -375,7 +375,7 @@ func GalihTrain(t Train, done []Collected) string {
 	case TrainBusy:
 		s = fmt.Sprintf("%s masih menjalani latihan berat, selesai %s. Tunggu sampai selesai dulu.", name, discordStamp(t.Until))
 	case TrainAtCap:
-		s = fmt.Sprintf("%s sudah di batas latihan untuk **%s** (%d dari %d). Naikkan ikatannya lewat /galih care supaya batasnya naik.", name, stat, t.Value, t.Cap)
+		s = fmt.Sprintf("%s sudah di batas latihan untuk **%s** (%d dari %d). Naikkan afeksinya lewat /galih care supaya batasnya naik.", name, stat, t.Value, t.Cap)
 	case TrainLimit:
 		s = GalihTrainLimit
 	}
@@ -431,7 +431,7 @@ func GalihDiscordStamp(t time.Time) string { return discordStamp(t) }
 
 // GalihStatusOfferBanner is the alert shown at the top of /galih status when a Galih waits for a decision.
 func GalihStatusOfferBanner(offer string) string {
-	return fmt.Sprintf("Galih **%s** menunggu keputusanmu di `/galih offer`.", escape(offer))
+	return fmt.Sprintf("Galih baru **%s** menunggu keputusanmu di `/galih offer`.", escape(offer))
 }
 
 // GalihStreakText formats the streak count for an inline status field.
@@ -455,7 +455,7 @@ func GalihClaimsText(dailyReady, weeklyReady bool) string {
 
 // GalihSlotFieldName is the field title for one Galih in /galih status.
 func GalihSlotFieldName(g StatusGalih) string {
-	return fmt.Sprintf("%d. %s · Ikatan %s", g.Slot+1, g.Name, bondText(g.Level, g.Progress, g.Need))
+	return fmt.Sprintf("%d. %s · Afeksi %s", g.Slot+1, g.Name, bondText(g.Level, g.Progress, g.Need))
 }
 
 // GalihSlotFieldValue is the stats, training cap, and active heavy training line for one Galih in /galih status.
@@ -470,7 +470,7 @@ func GalihSlotFieldValue(g StatusGalih) string {
 	}
 	var b strings.Builder
 	b.WriteString(strings.Join(parts, " · "))
-	fmt.Fprintf(&b, "\nBatas latihan: +%d per kemampuan", g.Cap)
+	fmt.Fprintf(&b, "\nBatas latihan: +%d per stat", g.Cap)
 	if g.Training != "" {
 		fmt.Fprintf(&b, "\nLatihan berat: **%s**, selesai %s", g.Training, discordStamp(g.Until))
 	}
@@ -509,7 +509,7 @@ func GalihCareLines(c Care) (lines string, foodGone bool) {
 			b.WriteString(" · **naik level!**")
 		}
 		if g.Decayed > 0 {
-			fmt.Fprintf(&b, " · -%d ikatan", g.Decayed)
+			fmt.Fprintf(&b, " · -%d afeksi", g.Decayed)
 		}
 		b.WriteString("\n")
 	}

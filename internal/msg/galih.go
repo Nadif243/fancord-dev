@@ -20,6 +20,12 @@ const (
 	GalihTrainStatDescription  = "Stat yang dilatih"
 	GalihTrainHeavyDescription = "Latihan berat: butuh beberapa jam, hasilnya lebih besar"
 	GalihTrainSlotDescription  = "Galih yang dilatih (1 sampai 3); kosong = Galih pertama"
+	GalihMainDescription       = "Pilih Galih utama (slot 1, selalu ada di rumah)"
+	GalihMainSlotDescription   = "Slot Galih yang dijadikan utama (1 sampai 3)"
+	GalihPlaceDescription      = "Taruh atau pindahkan Galih ke petak di salah satu kamar"
+	GalihPlaceSlotDescription  = "Slot Galih yang ditaruh (1 sampai 3)"
+	GalihPickupDescription     = "Angkat Galih dari kamar (selain Galih utama)"
+	GalihPickupSlotDescription = "Slot Galih yang diangkat (2 atau 3)"
 	GalihNotStarted            = "Kamu belum mulai bermain. Pakai /galih start dulu."
 	GalihBadInput              = "Pilihan itu tidak dikenal. Pilih salah satu dari daftar."
 	GalihNotYourMenu           = "Menu ini milik pemain lain. Jalankan perintahmu sendiri."
@@ -44,11 +50,13 @@ const (
 	GalihStartTitle      = "Petualangan Galih Dimulai!"
 	GalihStartFooter     = "Mulai dengan /galih status, /galih daily, dan /room view."
 	GalihStatusHeader    = "Status Galih"
-	GalihStatusFooter    = "Pakai /galih daily, /galih care, /galih train, atau /room view."
+	GalihStatusFooter    = "Pakai /galih daily, /galih care, /galih train, /galih place, atau /galih main."
 	GalihDailyHeader     = "Hadiah Harian"
 	GalihWeeklyHeader    = "Hadiah Mingguan"
 	GalihCareHeader      = "Rawat Galih"
 	GalihTrainHeader     = "Latihan Galih"
+	GalihMainHeader      = "Galih Utama"
+	GalihPlaceHeader     = "Posisi Galih"
 	GalihErrorHeader     = "Galih"
 	GalihFieldCoins      = "Koin"
 	GalihFieldFrags      = "Fragmen"
@@ -121,7 +129,10 @@ type StatusStat struct {
 
 type StatusGalih struct {
 	Slot            int // from 0
+	Main            bool
 	Name            string
+	Room            int // 1-based room number, or 0 when not placed in any room
+	X, Y            int
 	Level, Progress int
 	Need            int // 0 at the top level
 	Stats           []StatusStat
@@ -170,7 +181,11 @@ func GalihStatus(st Status, done []Collected) string {
 	fmt.Fprintf(&b, "Perawatan tersisa: %dx · Latihan instan tersisa: %dx\n", st.CareLeft, st.TrainLeft)
 	for _, g := range st.Galih {
 		b.WriteString("\n")
-		fmt.Fprintf(&b, "**%d. %s** · afeksi %s\n", g.Slot+1, escape(g.Name), bondText(g.Level, g.Progress, g.Need))
+		tag := ""
+		if g.Main {
+			tag = " [Utama]"
+		}
+		fmt.Fprintf(&b, "**%d. %s%s** · afeksi %s · %s\n", g.Slot+1, escape(g.Name), tag, bondText(g.Level, g.Progress, g.Need), galihLocationText(g.Room, g.X, g.Y))
 		parts := make([]string, 0, len(g.Stats))
 		for _, s := range g.Stats {
 			p := fmt.Sprintf("%s %d", s.Label, s.Base+s.Trained)
@@ -453,12 +468,23 @@ func GalihClaimsText(dailyReady, weeklyReady bool) string {
 	return short(dailyReady) + " / " + short(weeklyReady)
 }
 
+// galihLocationText formats where a Galih stands ("Kamar 1 (3,3)") or "Tidak di kamar" when off-house.
+func galihLocationText(room, x, y int) string {
+	if room <= 0 {
+		return "Tidak di kamar"
+	}
+	return fmt.Sprintf("Kamar %d (%d,%d)", room, x, y)
+}
+
 // GalihSlotFieldName is the field title for one Galih in /galih status.
 func GalihSlotFieldName(g StatusGalih) string {
+	if g.Main {
+		return fmt.Sprintf("%d. %s [Utama] · Afeksi %s", g.Slot+1, g.Name, bondText(g.Level, g.Progress, g.Need))
+	}
 	return fmt.Sprintf("%d. %s · Afeksi %s", g.Slot+1, g.Name, bondText(g.Level, g.Progress, g.Need))
 }
 
-// GalihSlotFieldValue is the stats, training cap, and active heavy training line for one Galih in /galih status.
+// GalihSlotFieldValue is the location, stats, training cap, and active heavy training line for one Galih in /galih status.
 func GalihSlotFieldValue(g StatusGalih) string {
 	parts := make([]string, 0, len(g.Stats))
 	for _, s := range g.Stats {
@@ -469,12 +495,40 @@ func GalihSlotFieldValue(g StatusGalih) string {
 		parts = append(parts, p)
 	}
 	var b strings.Builder
+	fmt.Fprintf(&b, "Lokasi: **%s**\n", galihLocationText(g.Room, g.X, g.Y))
 	b.WriteString(strings.Join(parts, " · "))
 	fmt.Fprintf(&b, "\nBatas latihan: +%d per stat", g.Cap)
 	if g.Training != "" {
 		fmt.Fprintf(&b, "\nLatihan berat: **%s**, selesai %s", g.Training, discordStamp(g.Until))
 	}
 	return b.String()
+}
+
+// GalihPlaced answers /galih place; changed is false when the Galih was already on that tile.
+func GalihPlaced(name string, x, y, room int, changed bool, done []Collected) string {
+	if !changed {
+		return collected(done) + fmt.Sprintf("**%s** sudah berada di petak (%d,%d) di kamar %d.", escape(name), x, y, room+1)
+	}
+	return collected(done) + fmt.Sprintf("**%s** ditaruh di petak (%d,%d) di kamar %d.", escape(name), x, y, room+1)
+}
+
+// GalihPickedUp answers /galih pickup or picking up a Galih with /room pickup; changed is false when it was already outside rooms.
+func GalihPickedUp(name string, room int, changed bool, done []Collected) string {
+	if !changed {
+		return collected(done) + fmt.Sprintf("**%s** sedang tidak berada di kamar mana pun.", escape(name))
+	}
+	return collected(done) + fmt.Sprintf("**%s** diangkat dari kamar %d. Galih tetap ada di timmu.", escape(name), room+1)
+}
+
+// GalihMainSet answers /galih main.
+func GalihMainSet(name, oldMain string, room, x, y int, tookSpot, changed bool, done []Collected) string {
+	if !changed {
+		return collected(done) + fmt.Sprintf("**%s** sudah menjadi Galih utama.", escape(name))
+	}
+	if tookSpot {
+		return collected(done) + fmt.Sprintf("**%s** sekarang menjadi **Galih utama** (slot 1) dan menempati posisi **%s** di kamar %d petak (%d,%d).", escape(name), escape(oldMain), room+1, x, y)
+	}
+	return collected(done) + fmt.Sprintf("**%s** sekarang menjadi **Galih utama** (slot 1) di kamar %d petak (%d,%d).", escape(name), room+1, x, y)
 }
 
 // GalihFoodsField formats the player's food inventory for an embed field.

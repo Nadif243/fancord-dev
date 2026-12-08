@@ -124,7 +124,15 @@ func (s *Service) Swap(userID string, slot int, confirm bool) (SwapResult, error
 			res.NeedsConfirm = true
 			return false, nil
 		}
-		p.Galih[slot] = player.Galih{Variant: p.Offer}
+		var keepSpot *player.GalihSpot
+		if slot == 0 {
+			s.ensureMainSpot(p)
+			if p.Galih[0].Spot != nil {
+				cp := *p.Galih[0].Spot
+				keepSpot = &cp
+			}
+		}
+		p.Galih[slot] = player.Galih{Variant: p.Offer, Spot: keepSpot}
 		p.Achievements[VariantAchievement(p.Offer)] = 1
 		p.Offer = ""
 		return true, nil

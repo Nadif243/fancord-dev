@@ -8,11 +8,76 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/room"
 )
 
-// standingOrder is where Galih like to stand: the middle of the floor first, then outward. A Galih takes the first tile no furniture covers.
-// (the rule it follows is the one decided before when setting the Galih to stand on free tiles.)
+// standingOrder is the default tile order when placing a starter or unmigrated Main Galih: center of the floor first, then outward.
 var standingOrder = [][2]int{{3, 3}, {2, 3}, {3, 2}, {4, 3}, {3, 4}, {2, 2}, {4, 4}, {4, 2}, {2, 4}, {1, 3}, {3, 1}, {1, 2}, {2, 1}, {4, 1}, {1, 4}, {1, 1}}
 
+// defaultStartSpot is where a brand-new player's first Galih stands in Room 1.
+var defaultStartSpot = player.GalihSpot{Room: 0, X: 3, Y: 3}
+
+// firstFreeSpot finds the first unoccupied tile in the house, checking preferredRoom first (following standingOrder),
+// then any remaining unlocked room. Returns nil only if every tile in every room is occupied.
+func (s *Service) firstFreeSpot(p player.Player, preferredRoom int) *player.GalihSpot {
+	if len(p.Rooms) == 0 {
+		return nil
+	}
+	order := make([]int, 0, len(p.Rooms))
+	if preferredRoom >= 0 && preferredRoom < len(p.Rooms) {
+		order = append(order, preferredRoom)
+	}
+	for i := range p.Rooms {
+		if i != preferredRoom {
+			order = append(order, i)
+		}
+	}
+	for _, roomIdx := range order {
+		grid, err := s.tiles(p.Rooms[roomIdx], -1)
+		if err != nil {
+			continue
+		}
+		for _, g := range p.Galih {
+			if g.Spot != nil && g.Spot.Room == roomIdx {
+				grid[g.Spot.X][g.Spot.Y] = -1
+			}
+		}
+		for _, pt := range standingOrder {
+			if grid[pt[0]][pt[1]] == 0 {
+				return &player.GalihSpot{Room: roomIdx, X: pt[0], Y: pt[1]}
+			}
+		}
+	}
+	return nil
+}
+
+// effectiveSpot returns where Galih at slot (0-based) stands in the house, or nil if it is not placed in any room.
+// For backwards compatibility with saves written before explicit Galih placement existed, slot 0 (Main Galih) with no saved Spot
+// falls back to the first free tile in Room 1 while slots 1..2 remain unplaced.
+func (s *Service) effectiveSpot(p player.Player, slot int) *player.GalihSpot {
+	if slot < 0 || slot >= len(p.Galih) {
+		return nil
+	}
+	if sp := p.Galih[slot].Spot; sp != nil {
+		cp := *sp
+		return &cp
+	}
+	if slot == 0 {
+		return s.firstFreeSpot(p, 0)
+	}
+	return nil
+}
+
+// ensureMainSpot materializes a saved Spot on slot 0 (Main Galih) if an older save did not record one yet,
+// ensuring Main Galih always has a fixed tile in the house before any room or Galih mutation checks collisions.
+func (s *Service) ensureMainSpot(p *player.Player) {
+	if len(p.Galih) == 0 || p.Galih[0].Spot != nil {
+		return
+	}
+	if sp := s.firstFreeSpot(*p, 0); sp != nil {
+		p.Galih[0].Spot = sp
+	}
+}
+
 // Layout turns room number `index` (from 0) of a player into what the renderer draws.
+// Only Galih explicitly placed in this room (plus unmigrated Main Galih in Room 1) are drawn here.
 func (s *Service) Layout(p player.Player, index int) (room.Layout, error) {
 	if index < 0 || index >= len(p.Rooms) {
 		return room.Layout{}, fmt.Errorf("the player has no room %d", index+1)
@@ -49,16 +114,16 @@ func (s *Service) Layout(p player.Player, index int) (room.Layout, error) {
 		l.Decor = append(l.Decor, room.DecorAt{ID: d.Item, Right: d.Wall == player.WallRight, X: d.X, Y: d.Y, W: w, D: h})
 	}
 
-	spots := standingOrder
-	for _, g := range p.Galih {
-		for len(spots) > 0 && taken[spots[0][0]][spots[0][1]] {
-			spots = spots[1:]
+	for i, g := range p.Galih {
+		sp := s.effectiveSpot(p, i)
+		if sp == nil || sp.Room != index {
+			continue
 		}
-		if len(spots) == 0 {
-			break // no free tile left; the Galih that does not fit is simply not drawn
+		if taken[sp.X][sp.Y] {
+			continue
 		}
-		l.Galih = append(l.Galih, room.GalihAt{ID: g.Variant, X: spots[0][0], Y: spots[0][1]})
-		spots = spots[1:]
+		taken[sp.X][sp.Y] = true
+		l.Galih = append(l.Galih, room.GalihAt{ID: g.Variant, X: sp.X, Y: sp.Y})
 	}
 	return l, nil
 }

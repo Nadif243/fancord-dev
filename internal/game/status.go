@@ -13,8 +13,11 @@ import (
 // GalihView is one Galih as the player sees it.
 type GalihView struct {
 	Slot      int
+	Main      bool // true for slot 0 (Main Galih, always placed in the house)
 	Variant   string
 	Name      string
+	Room      int           // 1-based room number where this Galih stands, or 0 when not placed in any room
+	X, Y      int           // 1-based floor tile coordinates (0 when unplaced)
 	Base      catalog.Stats // from the catalog
 	Trained   catalog.Stats // added by training
 	Cap       int           // the most trained points one stat may have now
@@ -82,8 +85,11 @@ func (s *Service) statusOf(p player.Player, now time.Time, settled []TrainDone) 
 		v.TrainLeft = max(0, v.TrainLeft-p.Today.Train)
 	}
 	for i, g := range p.Galih {
-		gv := GalihView{Slot: i, Variant: g.Variant, Name: g.Variant, Trained: g.Trained, Cap: s.tune.StatCap(g.Bond.Level),
+		gv := GalihView{Slot: i, Main: i == 0, Variant: g.Variant, Name: g.Variant, Trained: g.Trained, Cap: s.tune.StatCap(g.Bond.Level),
 			Level: g.Bond.Level, Progress: g.Bond.Progress, Training: g.Training}
+		if sp := s.effectiveSpot(p, i); sp != nil {
+			gv.Room, gv.X, gv.Y = sp.Room+1, sp.X, sp.Y
+		}
 		if it, ok := s.cat.Get(g.Variant); ok {
 			gv.Name = it.Title()
 			if it.BaseStats != nil {

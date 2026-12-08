@@ -10,8 +10,8 @@ services:
       context: .
       args:
         VERSION: ${BOT_VERSION:-1.0.0-docker}
-    image: fancord-bot:real
-    container_name: fancord-bot-real
+    image: fancord-bot:dev
+    container_name: fancord-bot-dev
 
     # Start again after a crash or a reboot, unless I stopped it myself.
     restart: unless-stopped

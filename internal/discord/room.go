@@ -143,7 +143,11 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		if err != nil {
 			return roomFailure(s, i, user, sub, err)
 		}
-		embed, files := r.roomActionEmbed(i, msg.RoomPickedUp(res.ItemName, res.Room, nil), res)
+		desc := msg.RoomPickedUp(res.ItemName, res.Room, nil)
+		if res.IsGalih {
+			desc = msg.GalihPickedUp(res.ItemName, res.Room, res.Changed, nil)
+		}
+		embed, files := r.roomActionEmbed(i, desc, res)
 		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
 	case "hang":
 		res, err := g.Hang(user, room, optValue(args, "item"), optValue(args, "wall"), intArg(args, "column"), intArg(args, "row"))
@@ -217,23 +221,25 @@ func roomSayEmbed(s *discordgo.Session, i *discordgo.InteractionCreate, command 
 // roomFailure answers a refused room change with a private error embed. Only a real fault (a damaged or unsaveable record) comes back as an error to log.
 func roomFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, what string, err error) error {
 	text := map[error]string{
-		game.ErrNotStarted:    msg.GalihNotStarted,
-		game.ErrNoSuchPlayer:  msg.RoomNoSuchPlayer,
-		game.ErrNoSuchRoom:    msg.RoomNoSuchRoom,
-		game.ErrNotFurniture:  msg.RoomNotFurniture,
-		game.ErrNotOwned:      msg.RoomNotOwned,
-		game.ErrOutOfRoom:     msg.RoomOutOfRoom,
-		game.ErrBlocked:       msg.RoomBlocked,
-		game.ErrNoStanding:    msg.RoomNoStanding(player.MaxGalih),
-		game.ErrNothingThere:  msg.RoomNothingThere,
-		game.ErrNotDecor:      msg.RoomNotDecor,
-		game.ErrNoSuchWall:    msg.RoomNoSuchWall,
-		game.ErrOffWall:       msg.RoomOffWall,
-		game.ErrWallBlocked:   msg.RoomWallBlocked,
-		game.ErrNothingHung:   msg.RoomNothingHung,
-		game.ErrNotAStyle:     msg.RoomNotAStyle,
-		game.ErrStyleNotOwned: msg.RoomStyleNotOwned,
-		game.ErrBadFacing:     msg.RoomBadFacing,
+		game.ErrNotStarted:        msg.GalihNotStarted,
+		game.ErrNoSuchPlayer:      msg.RoomNoSuchPlayer,
+		game.ErrNoSuchRoom:        msg.RoomNoSuchRoom,
+		game.ErrNotFurniture:      msg.RoomNotFurniture,
+		game.ErrNotOwned:          msg.RoomNotOwned,
+		game.ErrOutOfRoom:         msg.RoomOutOfRoom,
+		game.ErrBlocked:           msg.RoomBlocked,
+		game.ErrGalihThere:        msg.RoomGalihThere,
+		game.ErrMainGalihRequired: msg.RoomMainGalihRequired,
+		game.ErrNoStanding:        msg.RoomNoStanding(player.MaxGalih),
+		game.ErrNothingThere:      msg.RoomNothingThere,
+		game.ErrNotDecor:          msg.RoomNotDecor,
+		game.ErrNoSuchWall:        msg.RoomNoSuchWall,
+		game.ErrOffWall:           msg.RoomOffWall,
+		game.ErrWallBlocked:       msg.RoomWallBlocked,
+		game.ErrNothingHung:       msg.RoomNothingHung,
+		game.ErrNotAStyle:         msg.RoomNotAStyle,
+		game.ErrStyleNotOwned:     msg.RoomStyleNotOwned,
+		game.ErrBadFacing:         msg.RoomBadFacing,
 	}
 	for sentinel, t := range text {
 		if errors.Is(err, sentinel) {
@@ -293,6 +299,10 @@ func (r *Router) roomChoices(i *discordgo.InteractionCreate) []*discordgo.Applic
 
 // roomViewEmbed builds the embed for viewing one room, with the room picture inside it.
 func roomViewEmbed(i *discordgo.InteractionCreate, look game.RoomLook, grid bool) (*discordgo.MessageEmbed, []embedFile) {
+	galihList := make([]msg.RoomGalihPiece, 0, len(look.Galih))
+	for _, g := range look.Galih {
+		galihList = append(galihList, msg.RoomGalihPiece{Name: g.Name, Main: g.Main, X: g.X, Y: g.Y})
+	}
 	pieces := make([]msg.RoomPiece, 0, len(look.Items))
 	for _, p := range look.Items {
 		pieces = append(pieces, msg.RoomPiece{Name: p.Name, X: p.X, Y: p.Y, W: p.W, D: p.D})
@@ -302,17 +312,21 @@ func roomViewEmbed(i *discordgo.InteractionCreate, look game.RoomLook, grid bool
 		hung = append(hung, msg.RoomHungPiece{Name: d.Name, Wall: d.Wall, X: d.X, Y: d.Y})
 	}
 
+	fields := []*discordgo.MessageEmbedField{
+		{Name: msg.RoomFieldFloor, Value: look.FloorName, Inline: true},
+		{Name: msg.RoomFieldWall, Value: look.WallName, Inline: true},
+		{Name: msg.RoomFieldFree, Value: fmt.Sprintf("%d", look.FreeTiles), Inline: true},
+	}
+	if gl := msg.RoomGalihList(galihList); gl != "" {
+		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldGalih, Value: gl})
+	}
+	fields = append(fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldFurniture, Value: msg.RoomPiecesList(pieces)})
 	embed := &discordgo.MessageEmbed{
 		Author:      embedAuthor(i, msg.RoomEmbedHeader(look.Room+1, look.Rooms)),
 		Description: msg.RoomOwnerLine(look.Owner),
 		Color:       colorRoom,
-		Fields: []*discordgo.MessageEmbedField{
-			{Name: msg.RoomFieldFloor, Value: look.FloorName, Inline: true},
-			{Name: msg.RoomFieldWall, Value: look.WallName, Inline: true},
-			{Name: msg.RoomFieldFree, Value: fmt.Sprintf("%d", look.FreeTiles), Inline: true},
-			{Name: msg.RoomFieldFurniture, Value: msg.RoomPiecesList(pieces)},
-		},
-		Footer: &discordgo.MessageEmbedFooter{Text: msg.RoomViewFooter},
+		Fields:      fields,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.RoomViewFooter},
 	}
 	if len(hung) > 0 {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{

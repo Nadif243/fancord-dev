@@ -104,7 +104,8 @@ func (s *Service) Start(userID, variant string) (Started, error) {
 		}
 		gift := free[s.pick(len(free))]
 		*p = player.New(userID, s.now())
-		p.Galih = []player.Galih{{Variant: chosen.ID}}
+		startSpot := defaultStartSpot
+		p.Galih = []player.Galih{{Variant: chosen.ID, Spot: &startSpot}}
 		p.Achievements[VariantAchievement(chosen.ID)] = 1 // the first Galih has been in the team from the start
 		p.Inventory[gift.ID] = 1
 		p.Rooms = []player.Room{{

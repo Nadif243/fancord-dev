@@ -24,6 +24,9 @@ type GameService interface {
 	Weekly(userID string) (game.WeeklyResult, error)
 	Care(userID string) (game.CareResult, error)
 	Train(userID string, slot int, stat string, heavy bool) (game.TrainResult, error)
+	PlaceGalih(userID string, slot, roomIdx, x, y int) (game.RoomResult, error)
+	PickUpGalih(userID string, slot int) (game.RoomResult, error)
+	SetMainGalih(userID string, slot int) (game.MainGalihResult, error)
 
 	// the rooms (see rooms.go in the game package); index is the room counted from 0
 	Look(viewer, owner string, index int, withGrid bool) (game.RoomLook, error)
@@ -71,7 +74,7 @@ type GameClock interface {
 
 // publicAnswers lists which /galih commands answer in front of everybody when they did something. Cooldown/already-done notices and refusals stay private.
 // To change who sees what, change this one list.
-var publicAnswers = map[string]bool{"status": true, "daily": true, "weekly": true, "care": true, "train": true}
+var publicAnswers = map[string]bool{"status": true, "daily": true, "weekly": true, "care": true, "train": true, "main": true, "place": true, "pickup": true}
 
 // addGame registers /galih. Its choices are read from the game once, here, so a new Galih in the catalog shows up after the next start of the bot.
 func (r *Router) addGame(g GameService) {
@@ -115,6 +118,18 @@ func (r *Router) addGame(g GameService) {
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "stat", Description: msg.GalihTrainStatDescription, Required: true, Choices: stats},
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionBoolean, Name: "heavy", Description: msg.GalihTrainHeavyDescription},
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihTrainSlotDescription, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
+			),
+			sub("main", msg.GalihMainDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihMainSlotDescription, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
+			),
+			sub("place", msg.GalihPlaceDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihPlaceSlotDescription, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "x", Description: msg.RoomXOption, Required: true, MinValue: &minSlot, MaxValue: float64(player.Grid)},
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "y", Description: msg.RoomYOption, Required: true, MinValue: &minSlot, MaxValue: float64(player.Grid)},
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "room", Description: msg.RoomRoomOption, MinValue: &minSlot, MaxValue: float64(player.MaxRooms)},
+			),
+			sub("pickup", msg.GalihPickupDescription,
+				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihPickupSlotDescription, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
 			),
 		},
 	}, r.handleGalih)
@@ -172,6 +187,12 @@ func (r *Router) handleGalih(s *discordgo.Session, i *discordgo.InteractionCreat
 		return r.handleGalihCare(s, i)
 	case "train":
 		return r.handleGalihTrain(s, i, opts[0].Options)
+	case "main":
+		return r.handleGalihMain(s, i, opts[0].Options)
+	case "place":
+		return r.handleGalihPlace(s, i, opts[0].Options)
+	case "pickup":
+		return r.handleGalihPickup(s, i, opts[0].Options)
 	case "offer", "swap", "scrap", "extract", "apply":
 		return r.handleGalihOffer(s, i, opts[0].Name, opts[0].Options)
 	}
@@ -232,6 +253,16 @@ func galihFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wh
 		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihNotStarted))
 	case errors.Is(err, game.ErrNoSuchGalih) && slot > 0:
 		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihNoSuchGalih(slot)))
+	case errors.Is(err, game.ErrNoSuchRoom):
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.RoomNoSuchRoom))
+	case errors.Is(err, game.ErrOutOfRoom):
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.RoomOutOfRoom))
+	case errors.Is(err, game.ErrBlocked):
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.RoomBlocked))
+	case errors.Is(err, game.ErrGalihThere):
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.RoomGalihThere))
+	case errors.Is(err, game.ErrMainGalihRequired):
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.RoomMainGalihRequired))
 	case errors.Is(err, game.ErrBadInput):
 		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
 	case errors.Is(err, player.ErrCorrupt):
@@ -330,6 +361,107 @@ func (r *Router) handleGalihTrain(s *discordgo.Session, i *discordgo.Interaction
 	happened := res.Outcome == game.Trained || res.Outcome == game.HeavyStarted
 	embed, files := r.galihTrainEmbed(i, res)
 	return galihSayEmbed(s, i, "train", happened, embed, files)
+}
+
+func (r *Router) handleGalihMain(s *discordgo.Session, i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) error {
+	user, ok := galihUser(s, i)
+	if !ok {
+		return nil
+	}
+	slot := intArg(opts, "galih")
+	if slot < 1 {
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
+	}
+	res, err := r.deps.Game.SetMainGalih(user, slot-1)
+	if err != nil {
+		return galihFailure(s, i, user, "main", slot, err)
+	}
+	embed, files := r.galihMainEmbed(i, res)
+	return galihSayEmbed(s, i, "main", res.Changed, embed, files)
+}
+
+func (r *Router) handleGalihPlace(s *discordgo.Session, i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) error {
+	user, ok := galihUser(s, i)
+	if !ok {
+		return nil
+	}
+	slot := intArg(opts, "galih")
+	if slot < 1 {
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
+	}
+	res, err := r.deps.Game.PlaceGalih(user, slot-1, roomIndex(opts), intArg(opts, "x"), intArg(opts, "y"))
+	if err != nil {
+		return galihFailure(s, i, user, "place", slot, err)
+	}
+	embed, files := r.galihPlaceEmbed(i, msg.GalihPlaced(res.ItemName, res.X, res.Y, res.Room, res.Changed, nil), res)
+	return galihSayEmbed(s, i, "place", res.Changed, embed, files)
+}
+
+func (r *Router) handleGalihPickup(s *discordgo.Session, i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) error {
+	user, ok := galihUser(s, i)
+	if !ok {
+		return nil
+	}
+	slot := intArg(opts, "galih")
+	if slot < 1 {
+		return replyEmbedPrivate(s, i, galihErrorEmbed(i, msg.GalihBadInput))
+	}
+	res, err := r.deps.Game.PickUpGalih(user, slot-1)
+	if err != nil {
+		return galihFailure(s, i, user, "pickup", slot, err)
+	}
+	embed, files := r.galihPlaceEmbed(i, msg.GalihPickedUp(res.ItemName, res.Room, res.Changed, nil), res)
+	return galihSayEmbed(s, i, "pickup", res.Changed, embed, files)
+}
+
+func (r *Router) galihMainEmbed(i *discordgo.InteractionCreate, res game.MainGalihResult) (*discordgo.MessageEmbed, []embedFile) {
+	color := colorGalih
+	if !res.Changed {
+		color = colorWarn
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihMainHeader),
+		Description: msg.GalihMainSet(res.Name, res.OldMainName, res.Room, res.X, res.Y, res.TookSpot, res.Changed, nil),
+		Color:       color,
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
+		files = append(files, f)
+	}
+	if r.deps.Game != nil && res.Variant != "" {
+		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
+}
+
+func (r *Router) galihPlaceEmbed(i *discordgo.InteractionCreate, desc string, res game.RoomResult) (*discordgo.MessageEmbed, []embedFile) {
+	color := colorRoom
+	if !res.Changed {
+		color = colorWarn
+	}
+	embed := &discordgo.MessageEmbed{
+		Author:      embedAuthor(i, msg.GalihPlaceHeader),
+		Description: desc,
+		Color:       color,
+	}
+	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
+	}
+	var files []embedFile
+	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
+		files = append(files, f)
+	}
+	if r.deps.Game != nil && res.Item != "" {
+		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Item)); ok {
+			files = append(files, f)
+		}
+	}
+	return embed, files
 }
 
 // ---- embed builders for /galih ----
@@ -555,7 +687,7 @@ func statusText(v game.StatusView) msg.Status {
 		st.Extracts = append(st.Extracts, statParts(e))
 	}
 	for _, g := range v.Galih {
-		out := msg.StatusGalih{Slot: g.Slot, Name: g.Name, Level: g.Level, Progress: g.Progress, Need: g.Need, Cap: g.Cap}
+		out := msg.StatusGalih{Slot: g.Slot, Main: g.Main, Name: g.Name, Room: g.Room, X: g.X, Y: g.Y, Level: g.Level, Progress: g.Progress, Need: g.Need, Cap: g.Cap}
 		for _, name := range catalog.StatNames {
 			base, _ := g.Base.Get(name)
 			trained, _ := g.Trained.Get(name)

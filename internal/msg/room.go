@@ -22,7 +22,7 @@ const (
 	RoomFromYOption       = "Petak y salah satu bagian furnitur yang dipindah"
 	RoomToXOption         = "Petak x tujuan (sudut belakang furnitur)"
 	RoomToYOption         = "Petak y tujuan (sudut belakang furnitur)"
-	RoomPickupDescription = "Ambil furnitur dari lantai (tetap jadi milikmu)"
+	RoomPickupDescription = "Ambil furnitur atau Galih (non-utama) dari lantai"
 	RoomRotateDescription = "Putar arah hadap furnitur di lantai (kiri atau kanan)"
 	RoomFacingOption      = "Arah hadap furnitur (kosong = kiri / tetap)"
 	RoomFacingLeftChoice  = "Hadap kiri"
@@ -48,6 +48,7 @@ const (
 	RoomFieldFloor        = "Lantai"
 	RoomFieldWall         = "Dinding"
 	RoomFieldFree         = "Petak Kosong"
+	RoomFieldGalih        = "Galih"
 	RoomFieldFurniture    = "Furnitur"
 	RoomFieldDecor        = "Hiasan Dinding"
 	RoomFieldSettled      = "Latihan Selesai"
@@ -64,7 +65,9 @@ const (
 	RoomNoSuchWall        = "Pilih dinding kiri atau kanan."
 	RoomOutOfRoom         = "Furnitur itu tidak muat di sana: seluruhnya harus berada di dalam lantai 4x4."
 	RoomBlocked           = "Sudah ada furnitur lain di sana."
-	RoomNothingThere      = "Tidak ada furnitur di petak itu."
+	RoomGalihThere        = "Sudah ada Galih berdiri di petak itu."
+	RoomMainGalihRequired = "Galih utama tidak bisa diangkat dari rumah. Pindahkan ke kamar lain lewat /galih place, atau ganti Galih utama dulu lewat /galih main."
+	RoomNothingThere      = "Tidak ada furnitur atau Galih di petak itu."
 	RoomNotAStyle         = "Itu bukan lantai atau dinding."
 	RoomStyleNotOwned     = "Kamu belum punya pilihan itu."
 	RoomNoSuchPlayer      = "Orang itu belum mulai bermain game Galih."
@@ -210,6 +213,29 @@ func RoomEmbedHeader(room, total int) string {
 // RoomOwnerLine identifies whose room is shown (Discord resolves <@id> inside embed descriptions without pinging).
 func RoomOwnerLine(owner string) string {
 	return fmt.Sprintf("Milik <@%s>", owner)
+}
+
+// RoomGalihPiece is one Galih standing in a room, for /room view.
+type RoomGalihPiece struct {
+	Name string
+	Main bool
+	X, Y int
+}
+
+// RoomGalihList formats the Galih standing in a room for an embed field.
+func RoomGalihList(list []RoomGalihPiece) string {
+	if len(list) == 0 {
+		return ""
+	}
+	items := make([]string, 0, len(list))
+	for _, g := range list {
+		tag := ""
+		if g.Main {
+			tag = " [Utama]"
+		}
+		items = append(items, fmt.Sprintf("%s%s `(%d,%d)`", escape(g.Name), tag, g.X, g.Y))
+	}
+	return strings.Join(items, " · ")
 }
 
 // RoomPiecesList formats the furniture placed in a room for an embed field.

@@ -62,12 +62,21 @@ type Training struct {
 	Until time.Time `json:"until"`
 }
 
+// GalihSpot is where one Galih stands in the player's house: Room is 0-based (index into Rooms),
+// and X, Y are 1-based floor tile coordinates (1..Grid). Nil means the Galih is not placed in any room.
+type GalihSpot struct {
+	Room int `json:"room"`
+	X    int `json:"x"`
+	Y    int `json:"y"`
+}
+
 // Galih is one of the player's Galih. Its base stats come from the catalog by variant; only what training added is stored here.
 type Galih struct {
 	Variant   string            `json:"variant"`
 	Trained   catalog.Stats     `json:"trained"`
 	Bond      Bond              `json:"bond"`
 	Training  *Training         `json:"training,omitempty"`  // a heavy training in progress, if any
+	Spot      *GalihSpot        `json:"spot,omitempty"`      // where this Galih stands in the house, if placed
 	Equipment map[string]string `json:"equipment,omitempty"` // stage 2
 }
 
@@ -167,6 +176,7 @@ func (p Player) Validate() error {
 	if len(p.Galih) > MaxGalih {
 		add("%d Galih, at most %d", len(p.Galih), MaxGalih)
 	}
+	seenSpots := map[GalihSpot]int{}
 	for n, g := range p.Galih {
 		if g.Variant == "" {
 			add("galih %d has no variant", n+1)
@@ -180,6 +190,15 @@ func (p Player) Validate() error {
 		if t := g.Training; t != nil {
 			if _, ok := (catalog.Stats{}).Get(t.Stat); !ok || t.Gain < 1 || t.Until.IsZero() {
 				add("galih %d has a training that makes no sense (stat %q, gain %d)", n+1, t.Stat, t.Gain)
+			}
+		}
+		if sp := g.Spot; sp != nil {
+			if sp.Room < 0 || sp.Room >= len(p.Rooms) || sp.X < 1 || sp.X > Grid || sp.Y < 1 || sp.Y > Grid {
+				add("galih %d stands in room %d at (%d,%d), outside the house", n+1, sp.Room+1, sp.X, sp.Y)
+			} else if prev, dup := seenSpots[*sp]; dup {
+				add("galih %d and galih %d both stand in room %d at (%d,%d)", prev, n+1, sp.Room+1, sp.X, sp.Y)
+			} else {
+				seenSpots[*sp] = n + 1
 			}
 		}
 	}
@@ -336,6 +355,10 @@ func (p Player) Clone() Player {
 		if g.Training != nil {
 			t := *g.Training
 			c.Galih[i].Training = &t
+		}
+		if g.Spot != nil {
+			sp := *g.Spot
+			c.Galih[i].Spot = &sp
 		}
 		if g.Equipment != nil {
 			c.Galih[i].Equipment = make(map[string]string, len(g.Equipment))

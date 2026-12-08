@@ -11,16 +11,18 @@ import (
 // Why a change to a room can be refused. Every one of them is a plain mistake of the player (ErrBadInput), never a fault of the bot,
 // so the command answers each with its own short sentence.
 var (
-	ErrNoSuchRoom    = fmt.Errorf("%w: the player has no such room", ErrBadInput)
-	ErrNotFurniture  = fmt.Errorf("%w: not a piece of furniture", ErrBadInput)
-	ErrNotOwned      = fmt.Errorf("%w: no free copy of that item", ErrBadInput)
-	ErrOutOfRoom     = fmt.Errorf("%w: it does not fit on the floor there", ErrBadInput)
-	ErrBlocked       = fmt.Errorf("%w: another piece stands there", ErrBadInput)
-	ErrNoStanding    = fmt.Errorf("%w: too few free tiles would be left for the Galih", ErrBadInput)
-	ErrNothingThere  = fmt.Errorf("%w: nothing stands on that tile", ErrBadInput)
-	ErrNotAStyle     = fmt.Errorf("%w: not a floor or wall style", ErrBadInput)
-	ErrStyleNotOwned = fmt.Errorf("%w: the player does not have that style", ErrBadInput)
-	ErrBadFacing     = fmt.Errorf("%w: facing must be left or right", ErrBadInput)
+	ErrNoSuchRoom        = fmt.Errorf("%w: the player has no such room", ErrBadInput)
+	ErrNotFurniture      = fmt.Errorf("%w: not a piece of furniture", ErrBadInput)
+	ErrNotOwned          = fmt.Errorf("%w: no free copy of that item", ErrBadInput)
+	ErrOutOfRoom         = fmt.Errorf("%w: it does not fit on the floor there", ErrBadInput)
+	ErrBlocked           = fmt.Errorf("%w: another piece stands there", ErrBadInput)
+	ErrNoStanding        = fmt.Errorf("%w: too few free tiles would be left for the Galih", ErrBadInput)
+	ErrNothingThere      = fmt.Errorf("%w: nothing stands on that tile", ErrBadInput)
+	ErrNotAStyle         = fmt.Errorf("%w: not a floor or wall style", ErrBadInput)
+	ErrStyleNotOwned     = fmt.Errorf("%w: the player does not have that style", ErrBadInput)
+	ErrBadFacing         = fmt.Errorf("%w: facing must be left or right", ErrBadInput)
+	ErrGalihThere        = fmt.Errorf("%w: a Galih stands on that tile", ErrBadInput)
+	ErrMainGalihRequired = fmt.Errorf("%w: the main Galih must stay in a room", ErrBadInput)
 	// ErrNoSuchPlayer is for looking at the room of somebody who has not started the game.
 	ErrNoSuchPlayer = fmt.Errorf("%w: that person has not started the game", ErrBadInput)
 )
@@ -81,14 +83,36 @@ func (g *tileGrid) freeTiles() int {
 	return free
 }
 
-// checkSpot says whether a w x d piece with its back corner on (x, y) fits on the floor without touching another piece.
+// tilesWithGalih marks both furniture (positive: piece index + 1) and placed Galih (negative: -(slot + 1)) in roomIdx.
+// skipFurn ignores furniture index skipFurn (-1: none); skipGalih ignores Galih slot skipGalih (-1: none).
+func (s *Service) tilesWithGalih(p player.Player, roomIdx, skipFurn, skipGalih int) (tileGrid, error) {
+	grid, err := s.tiles(p.Rooms[roomIdx], skipFurn)
+	if err != nil {
+		return grid, err
+	}
+	for slot := range p.Galih {
+		if slot == skipGalih {
+			continue
+		}
+		sp := s.effectiveSpot(p, slot)
+		if sp != nil && sp.Room == roomIdx && grid[sp.X][sp.Y] == 0 {
+			grid[sp.X][sp.Y] = -(slot + 1)
+		}
+	}
+	return grid, nil
+}
+
+// checkSpot says whether a w x d piece with its back corner on (x, y) fits on the floor without touching another piece or Galih.
 func (g *tileGrid) checkSpot(w, d, x, y int) error {
 	if x < 1 || y < 1 || x+w-1 > player.Grid || y+d-1 > player.Grid {
 		return ErrOutOfRoom
 	}
 	for tx := x; tx < x+w; tx++ {
 		for ty := y; ty < y+d; ty++ {
-			if g[tx][ty] != 0 {
+			if g[tx][ty] < 0 {
+				return ErrGalihThere
+			}
+			if g[tx][ty] > 0 {
 				return ErrBlocked
 			}
 		}
@@ -153,6 +177,7 @@ type RoomResult struct {
 	Wall     string // for a decoration: which wall it hangs on (player.WallLeft or WallRight); for furniture, X and Y are floor tiles, for a decoration they are its column and row
 	Facing   string // for furniture: player.FacingLeft or player.FacingRight
 	X, Y     int    // where the piece stands now (not for a style)
+	IsGalih  bool   // true when the moved/placed/picked-up entity is a Galih rather than furniture
 	Changed  bool   // false when the room was already like that
 	Picture  []byte
 	Settled  []TrainDone
@@ -179,7 +204,7 @@ func (s *Service) roomChange(userID string, index int, fn func(p *player.Player,
 
 // Place puts a piece of furniture the player owns, and that stands in no room yet, into room `index` (from 0) with its back corner on tile (x, y).
 // facing is "", player.FacingLeft, or player.FacingRight.
-// It must fit on the floor, touch no other piece, and leave at least as many free tiles as a player can have Galih, so that the Galih always have somewhere to stand.
+// It must fit on the floor and touch neither another piece nor any Galih standing in that room.
 func (s *Service) Place(userID string, index int, item string, x, y int, facing string) (RoomResult, error) {
 	norm, err := normalizeFacing(facing)
 	if err != nil {
@@ -193,17 +218,14 @@ func (s *Service) Place(userID string, index int, item string, x, y int, facing 
 		if freeCopies(p, item) < 1 {
 			return RoomResult{}, ErrNotOwned
 		}
+		s.ensureMainSpot(p)
 		w, d := placedFootprint(it, norm)
-		grid, err := s.tiles(*r, -1)
+		grid, err := s.tilesWithGalih(*p, index, -1, -1)
 		if err != nil {
 			return RoomResult{}, err
 		}
 		if err := grid.checkSpot(w, d, x, y); err != nil {
 			return RoomResult{}, err
-		}
-		grid.cover(w, d, x, y, len(r.Placed))
-		if grid.freeTiles() < player.MaxGalih {
-			return RoomResult{}, ErrNoStanding
 		}
 		r.Placed = append(r.Placed, player.Placed{Item: item, X: x, Y: y, Facing: norm})
 		outFacing := player.FacingLeft
@@ -227,6 +249,7 @@ func (s *Service) Move(userID string, index int, fromX, fromY, toX, toY int, fac
 		}
 	}
 	return s.roomChange(userID, index, func(p *player.Player, r *player.Room) (RoomResult, error) {
+		s.ensureMainSpot(p)
 		n, err := s.pieceAt(*r, fromX, fromY)
 		if err != nil {
 			return RoomResult{}, err
@@ -238,7 +261,7 @@ func (s *Service) Move(userID string, index int, fromX, fromY, toX, toY int, fac
 			newFacing = reqFacing
 		}
 		w, d := placedFootprint(it, newFacing)
-		grid, err := s.tiles(*r, n)
+		grid, err := s.tilesWithGalih(*p, index, n, -1)
 		if err != nil {
 			return RoomResult{}, err
 		}
@@ -259,6 +282,7 @@ func (s *Service) Move(userID string, index int, fromX, fromY, toX, toY int, fac
 // For a 2x1 piece this swaps its footprint to 1x2 (and back), checking bounds and collisions first.
 func (s *Service) Rotate(userID string, index int, x, y int) (RoomResult, error) {
 	return s.roomChange(userID, index, func(p *player.Player, r *player.Room) (RoomResult, error) {
+		s.ensureMainSpot(p)
 		n, err := s.pieceAt(*r, x, y)
 		if err != nil {
 			return RoomResult{}, err
@@ -272,7 +296,7 @@ func (s *Service) Rotate(userID string, index int, x, y int) (RoomResult, error)
 			outFacing = player.FacingLeft
 		}
 		w, d := placedFootprint(it, newFacing)
-		grid, err := s.tiles(*r, n)
+		grid, err := s.tilesWithGalih(*p, index, n, -1)
 		if err != nil {
 			return RoomResult{}, err
 		}
@@ -284,18 +308,175 @@ func (s *Service) Rotate(userID string, index int, x, y int) (RoomResult, error)
 	})
 }
 
-// PickUp takes the piece that covers tile (x, y) out of the room. The player keeps it, and it can be placed again.
+// PickUp takes the furniture piece (or a non-Main Galih) covering tile (x, y) out of the room.
+// The player keeps it, and it can be placed again. Main Galih cannot be removed from the house.
 func (s *Service) PickUp(userID string, index int, x, y int) (RoomResult, error) {
 	return s.roomChange(userID, index, func(p *player.Player, r *player.Room) (RoomResult, error) {
-		n, err := s.pieceAt(*r, x, y)
+		if x < 1 || y < 1 || x > player.Grid || y > player.Grid {
+			return RoomResult{}, ErrNothingThere
+		}
+		s.ensureMainSpot(p)
+		grid, err := s.tilesWithGalih(*p, index, -1, -1)
 		if err != nil {
 			return RoomResult{}, err
 		}
+		val := grid[x][y]
+		if val == 0 {
+			return RoomResult{}, ErrNothingThere
+		}
+		if val < 0 {
+			slot := -val - 1
+			if slot == 0 {
+				return RoomResult{}, ErrMainGalihRequired
+			}
+			g := p.Galih[slot]
+			p.Galih[slot].Spot = nil
+			return RoomResult{Item: g.Variant, ItemName: s.nameOf(g.Variant), X: x, Y: y, IsGalih: true, Changed: true}, nil
+		}
+		n := val - 1
 		pl := r.Placed[n]
 		it, _ := s.cat.Get(pl.Item)
 		r.Placed = append(r.Placed[:n:n], r.Placed[n+1:]...)
 		return RoomResult{Item: pl.Item, ItemName: it.Title(), X: pl.X, Y: pl.Y, Changed: true}, nil
 	})
+}
+
+// PlaceGalih places an unplaced Galih (or moves an already-placed Galih, including Main Galih) to tile (x, y) in room `roomIdx` (0-based).
+func (s *Service) PlaceGalih(userID string, slot, roomIdx, x, y int) (RoomResult, error) {
+	var res RoomResult
+	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+		if slot < 0 || slot >= len(p.Galih) {
+			return false, slotError(slot, len(p.Galih))
+		}
+		if _, err := roomAt(p, roomIdx); err != nil {
+			return false, err
+		}
+		if x < 1 || y < 1 || x > player.Grid || y > player.Grid {
+			return false, ErrOutOfRoom
+		}
+		s.ensureMainSpot(p)
+		target := player.GalihSpot{Room: roomIdx, X: x, Y: y}
+		g := &p.Galih[slot]
+		if g.Spot != nil && *g.Spot == target {
+			res = RoomResult{Room: roomIdx, Item: g.Variant, ItemName: s.nameOf(g.Variant), X: x, Y: y, IsGalih: true, Changed: false}
+			return false, nil
+		}
+		grid, err := s.tilesWithGalih(*p, roomIdx, -1, slot)
+		if err != nil {
+			return false, err
+		}
+		if err := grid.checkSpot(1, 1, x, y); err != nil {
+			return false, err
+		}
+		g.Spot = &target
+		res = RoomResult{Room: roomIdx, Item: g.Variant, ItemName: s.nameOf(g.Variant), X: x, Y: y, IsGalih: true, Changed: true}
+		return true, nil
+	})
+	if err != nil {
+		return RoomResult{}, err
+	}
+	res.Settled = settled
+	res.Picture = s.picture(after, roomIdx)
+	return res, nil
+}
+
+// PickUpGalih removes a non-Main Galih (slot 1..2, 0-based) from whichever room it stands in.
+// Main Galih (slot 0) cannot be picked up from the house.
+func (s *Service) PickUpGalih(userID string, slot int) (RoomResult, error) {
+	var (
+		res      RoomResult
+		drawRoom int = -1
+	)
+	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+		if slot < 0 || slot >= len(p.Galih) {
+			return false, slotError(slot, len(p.Galih))
+		}
+		if slot == 0 {
+			return false, ErrMainGalihRequired
+		}
+		g := &p.Galih[slot]
+		if g.Spot == nil {
+			res = RoomResult{Item: g.Variant, ItemName: s.nameOf(g.Variant), IsGalih: true, Changed: false}
+			return false, nil
+		}
+		old := *g.Spot
+		g.Spot = nil
+		drawRoom = old.Room
+		res = RoomResult{Room: old.Room, Item: g.Variant, ItemName: s.nameOf(g.Variant), X: old.X, Y: old.Y, IsGalih: true, Changed: true}
+		return true, nil
+	})
+	if err != nil {
+		return RoomResult{}, err
+	}
+	res.Settled = settled
+	if drawRoom >= 0 {
+		res.Picture = s.picture(after, drawRoom)
+	}
+	return res, nil
+}
+
+// MainGalihResult is the answer to SetMainGalih.
+type MainGalihResult struct {
+	Variant     string
+	Name        string
+	OldMainName string
+	Room        int // 0-based room where the new Main Galih stands
+	X, Y        int
+	TookSpot    bool // true when the newly promoted Galih was unplaced and took the previous Main Galih's spot
+	Changed     bool // false when slot 0 was already Main Galih
+	Picture     []byte
+	Settled     []TrainDone
+}
+
+// SetMainGalih promotes the Galih at slot (0-based) to slot 0 (Main Galih).
+// If the promoted Galih was not placed in any room, it takes the previous Main Galih's room and tile while the previous Main becomes unplaced.
+// If it was already placed in a room, both keep their current rooms and tiles.
+func (s *Service) SetMainGalih(userID string, slot int) (MainGalihResult, error) {
+	var res MainGalihResult
+	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+		if slot < 0 || slot >= len(p.Galih) {
+			return false, slotError(slot, len(p.Galih))
+		}
+		s.ensureMainSpot(p)
+		if slot == 0 {
+			sp := p.Galih[0].Spot
+			res = MainGalihResult{Variant: p.Galih[0].Variant, Name: s.nameOf(p.Galih[0].Variant), Changed: false}
+			if sp != nil {
+				res.Room, res.X, res.Y = sp.Room, sp.X, sp.Y
+			}
+			return false, nil
+		}
+		oldMainName := s.nameOf(p.Galih[0].Variant)
+		tookSpot := false
+		if p.Galih[slot].Spot == nil {
+			p.Galih[slot].Spot = p.Galih[0].Spot
+			p.Galih[0].Spot = nil
+			tookSpot = true
+		}
+		chosen := p.Galih[slot]
+		copy(p.Galih[1:slot+1], p.Galih[0:slot])
+		p.Galih[0] = chosen
+
+		res = MainGalihResult{
+			Variant:     chosen.Variant,
+			Name:        s.nameOf(chosen.Variant),
+			OldMainName: oldMainName,
+			TookSpot:    tookSpot,
+			Changed:     true,
+		}
+		if chosen.Spot != nil {
+			res.Room, res.X, res.Y = chosen.Spot.Room, chosen.Spot.X, chosen.Spot.Y
+		}
+		return true, nil
+	})
+	if err != nil {
+		return MainGalihResult{}, err
+	}
+	res.Settled = settled
+	if res.Changed && res.Room >= 0 && res.Room < len(after.Rooms) {
+		res.Picture = s.picture(after, res.Room)
+	}
+	return res, nil
 }
 
 // SetStyle changes the floor (kind Floor) or the wall (kind Wall) of room `index` to the style `id`. The style must be of that kind.
@@ -325,6 +506,14 @@ type PlacedView struct {
 	X, Y, W, D int
 }
 
+// GalihPlacedView is one Galih standing in a room, for the room's embed field.
+type GalihPlacedView struct {
+	Slot          int
+	Main          bool
+	Variant, Name string
+	X, Y          int
+}
+
 // RoomLook is a room as somebody looks at it.
 type RoomLook struct {
 	Owner     string // the user ID of whose room it is
@@ -333,6 +522,7 @@ type RoomLook struct {
 	Rooms     int // how many rooms the owner has
 	FloorName string
 	WallName  string
+	Galih     []GalihPlacedView
 	Items     []PlacedView
 	Decor     []DecorView
 	FreeTiles int
@@ -367,7 +557,7 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 	if err != nil {
 		return RoomLook{}, err
 	}
-	grid, err := s.tiles(*r, -1)
+	grid, err := s.tilesWithGalih(p, index, -1, -1)
 	if err != nil {
 		return RoomLook{}, err
 	}
@@ -375,6 +565,14 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 		Owner: owner, Mine: viewer == owner, Room: index, Rooms: len(p.Rooms),
 		FloorName: s.nameOf(r.Floor), WallName: s.nameOf(r.Wall),
 		FreeTiles: grid.freeTiles(), Settled: settled,
+	}
+	for slot, g := range p.Galih {
+		sp := s.effectiveSpot(p, slot)
+		if sp != nil && sp.Room == index {
+			look.Galih = append(look.Galih, GalihPlacedView{
+				Slot: slot, Main: slot == 0, Variant: g.Variant, Name: s.nameOf(g.Variant), X: sp.X, Y: sp.Y,
+			})
+		}
 	}
 	for _, pl := range r.Placed {
 		it, _ := s.cat.Get(pl.Item) // tiles has already checked every piece

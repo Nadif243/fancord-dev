@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/Nadif243/fancord-bot/internal/catalog"
@@ -43,6 +44,10 @@ type Service struct {
 	log   *slog.Logger
 	now   func() time.Time
 	pick  func(n int) int // a random number in 0..n-1; a test replaces it
+
+	stockMu  sync.RWMutex
+	stockDay string
+	stock    []catalog.Item // cached rotating shop stock for stockDay
 }
 
 // New makes the service. tune holds the numbers of the game. now is the clock (tests pass their own); a nil log is allowed and logs nothing.

@@ -65,25 +65,46 @@ func dayHash(day, id string) uint64 {
 }
 
 // stockFor is the rotating stock of one WIB day: Slots items picked from everything the shop can sell, the same for everybody, shown in catalog order.
+// The result for the active day is cached on the service so repeated /shop views, buys, and autocomplete keystrokes do not rehash and sort the catalog.
 func (s *Service) stockFor(day string) []catalog.Item {
+	s.stockMu.RLock()
+	if s.stockDay == day && s.stock != nil {
+		cached := s.stock
+		s.stockMu.RUnlock()
+		return cached
+	}
+	s.stockMu.RUnlock()
+
 	pool := s.cat.Rotating()
-	byHash := slices.Clone(pool)
-	slices.SortFunc(byHash, func(a, b catalog.Item) int {
-		if c := cmp.Compare(dayHash(day, a.ID), dayHash(day, b.ID)); c != 0 {
+	type hashedItem struct {
+		id   string
+		hash uint64
+	}
+	byHash := make([]hashedItem, len(pool))
+	for i, it := range pool {
+		byHash[i] = hashedItem{id: it.ID, hash: dayHash(day, it.ID)}
+	}
+	slices.SortFunc(byHash, func(a, b hashedItem) int {
+		if c := cmp.Compare(a.hash, b.hash); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.ID, b.ID)
+		return cmp.Compare(a.id, b.id)
 	})
-	chosen := map[string]bool{}
-	for _, it := range byHash[:min(len(byHash), s.tune.Shop.Slots)] {
-		chosen[it.ID] = true
+	chosen := make(map[string]bool, min(len(byHash), s.tune.Shop.Slots))
+	for _, h := range byHash[:min(len(byHash), s.tune.Shop.Slots)] {
+		chosen[h.id] = true
 	}
-	var out []catalog.Item
+	out := make([]catalog.Item, 0, len(chosen))
 	for _, it := range pool {
 		if chosen[it.ID] {
 			out = append(out, it)
 		}
 	}
+
+	s.stockMu.Lock()
+	s.stockDay = day
+	s.stock = out
+	s.stockMu.Unlock()
 	return out
 }
 

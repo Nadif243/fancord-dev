@@ -80,7 +80,7 @@ func Render(sc Scene) (*image.NRGBA, error) {
 		}
 	}
 
-	drawShell(dst, floorMask(), wallMask())
+	drawRoomShell(dst)
 
 	// Items, back to front.
 	fps := make([]Footprint, len(sc.Items))
@@ -134,17 +134,39 @@ func (sc Scene) check() error {
 // stamp copies src onto dst with its top-left corner at (x, y). Pixels that are fully transparent are skipped; the others are drawn as they are.
 // Pictures here are pixel art with no half-transparent pixels, so "copy or skip" is exact, and anything outside the canvas is simply cut off.
 func stamp(dst, src *image.NRGBA, x, y int) {
-	b := src.Bounds()
-	for sy := b.Min.Y; sy < b.Max.Y; sy++ {
-		for sx := b.Min.X; sx < b.Max.X; sx++ {
-			c := src.NRGBAAt(sx, sy)
-			if c.A == 0 {
-				continue
+	sb := src.Bounds()
+	db := dst.Bounds()
+	w, h := sb.Dx(), sb.Dy()
+	// Clip source sub-rectangle to dst bounds once up front.
+	sx0, sy0 := 0, 0
+	sx1, sy1 := w, h
+	if x < db.Min.X {
+		sx0 = db.Min.X - x
+	}
+	if y < db.Min.Y {
+		sy0 = db.Min.Y - y
+	}
+	if x+sx1 > db.Max.X {
+		sx1 = db.Max.X - x
+	}
+	if y+sy1 > db.Max.Y {
+		sy1 = db.Max.Y - y
+	}
+	if sx0 >= sx1 || sy0 >= sy1 {
+		return
+	}
+	for sy := sy0; sy < sy1; sy++ {
+		sOff := src.PixOffset(sb.Min.X+sx0, sb.Min.Y+sy)
+		dOff := dst.PixOffset(x+sx0, y+sy)
+		for sx := sx0; sx < sx1; sx++ {
+			if src.Pix[sOff+3] != 0 {
+				dst.Pix[dOff] = src.Pix[sOff]
+				dst.Pix[dOff+1] = src.Pix[sOff+1]
+				dst.Pix[dOff+2] = src.Pix[sOff+2]
+				dst.Pix[dOff+3] = src.Pix[sOff+3]
 			}
-			dx, dy := x+sx-b.Min.X, y+sy-b.Min.Y
-			if image.Pt(dx, dy).In(dst.Bounds()) {
-				dst.SetNRGBA(dx, dy, c)
-			}
+			sOff += 4
+			dOff += 4
 		}
 	}
 }
@@ -152,10 +174,18 @@ func stamp(dst, src *image.NRGBA, x, y int) {
 // flipH mirrors src left-to-right without changing its colors (used when rotating single-sprite furniture to face right).
 func flipH(src *image.NRGBA) *image.NRGBA {
 	b := src.Bounds()
-	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			out.SetNRGBA(x, y, src.NRGBAAt(b.Max.X-1-x, b.Min.Y+y))
+	w, h := b.Dx(), b.Dy()
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		sRow := src.PixOffset(b.Max.X-1, b.Min.Y+y)
+		dRow := y * out.Stride
+		for x := 0; x < w; x++ {
+			out.Pix[dRow] = src.Pix[sRow]
+			out.Pix[dRow+1] = src.Pix[sRow+1]
+			out.Pix[dRow+2] = src.Pix[sRow+2]
+			out.Pix[dRow+3] = src.Pix[sRow+3]
+			sRow -= 4
+			dRow += 4
 		}
 	}
 	return out
@@ -164,14 +194,22 @@ func flipH(src *image.NRGBA) *image.NRGBA {
 // shadeMirror is the picture of the right wall: the wall strip flipped left to right, with every color made darker.
 func shadeMirror(src *image.NRGBA, pal *Palette) *image.NRGBA {
 	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
 	out := image.NewNRGBA(b)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			c := src.NRGBAAt(b.Max.X-1-(x-b.Min.X), y)
-			if c.A != 0 {
-				c = pal.darker(c)
+	for y := 0; y < h; y++ {
+		sOff := src.PixOffset(b.Max.X-1, b.Min.Y+y)
+		dOff := out.PixOffset(b.Min.X, b.Min.Y+y)
+		for x := 0; x < w; x++ {
+			a := src.Pix[sOff+3]
+			if a != 0 {
+				c := pal.darker(color.NRGBA{R: src.Pix[sOff], G: src.Pix[sOff+1], B: src.Pix[sOff+2], A: a})
+				out.Pix[dOff] = c.R
+				out.Pix[dOff+1] = c.G
+				out.Pix[dOff+2] = c.B
+				out.Pix[dOff+3] = c.A
 			}
-			out.SetNRGBA(x, y, c)
+			sOff -= 4
+			dOff += 4
 		}
 	}
 	return out

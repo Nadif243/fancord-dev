@@ -461,12 +461,21 @@ func (s *Service) Unplaced(userID string, kind catalog.Kind) ([]OwnedItem, error
 	if !ok {
 		return nil, ErrNotStarted
 	}
-	var out []OwnedItem
-	for _, it := range s.cat.Items() {
-		if it.Kind != kind {
-			continue
+	used := map[string]int{}
+	for _, r := range p.Rooms {
+		if kind == catalog.Furniture {
+			for _, pl := range r.Placed {
+				used[pl.Item]++
+			}
+		} else if kind == catalog.WallDecor {
+			for _, d := range r.Decor {
+				used[d.Item]++
+			}
 		}
-		if n := freeCopies(&p, it.ID); n > 0 {
+	}
+	var out []OwnedItem
+	for _, it := range s.cat.OfKind(kind) {
+		if n := p.Inventory[it.ID] - used[it.ID]; n > 0 {
 			out = append(out, OwnedItem{ID: it.ID, Name: it.Title(), Count: n})
 		}
 	}

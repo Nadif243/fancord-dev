@@ -111,11 +111,10 @@ func (s *Store) Update(userID string, fn func(p *player.Player, exists bool) (ch
 	l.Lock()
 	defer l.Unlock()
 
-	cur, exists, err := s.read(userID)
+	work, exists, err := s.read(userID)
 	if err != nil {
 		return err // a damaged file is left alone
 	}
-	work := cur.Clone()
 	changed, err := fn(&work, exists)
 	if err != nil || !changed {
 		return err

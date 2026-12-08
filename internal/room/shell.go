@@ -3,7 +3,65 @@ package room
 import (
 	"image"
 	"image/color"
+	"sync"
 )
+
+type shellPixel struct {
+	x, y int
+	c    color.NRGBA
+}
+
+var (
+	staticShellOnce   sync.Once
+	staticShellPixels []shellPixel
+)
+
+// drawRoomShell paints the precomputed static outline and thick floor edge onto a 150x150 room canvas.
+// Because room geometry never changes, precomputing the shell once avoids rebuilding three 150x150 masks per render.
+func drawRoomShell(dst *image.NRGBA) {
+	staticShellOnce.Do(func() {
+		floor := floorMask()
+		wall := wallMask()
+		slab := slabMask(floor)
+		inShell := func(x, y int) bool { return floor.at(x, y) || wall.at(x, y) || slab.at(x, y) }
+
+		for y := 0; y < ArtH; y++ {
+			for x := 0; x < ArtW; x++ {
+				var c color.NRGBA
+				hasColor := false
+				if slab[y][x] {
+					if x < cornerX {
+						c = colSlabLeft
+					} else {
+						c = colSlabRight
+					}
+					hasColor = true
+				}
+				if inShell(x, y) {
+					edge := !inShell(x-1, y) || !inShell(x+1, y) || !inShell(x, y-1) || !inShell(x, y+1)
+					seam := floor[y][x] && wall.at(x, y-1)
+					front := floor[y][x] && slab.at(x, y+1)
+					corner := wall.at(x, y) && x == cornerX
+					middle := slab.at(x, y) && x == cornerX
+					if edge || seam || front || corner || middle {
+						c = colInk
+						hasColor = true
+					}
+				}
+				if hasColor {
+					staticShellPixels = append(staticShellPixels, shellPixel{x: x, y: y, c: c})
+				}
+			}
+		}
+	})
+	for _, px := range staticShellPixels {
+		off := dst.PixOffset(px.x, px.y)
+		dst.Pix[off] = px.c.R
+		dst.Pix[off+1] = px.c.G
+		dst.Pix[off+2] = px.c.B
+		dst.Pix[off+3] = px.c.A
+	}
+}
 
 // mask is a yes/no for every pixel of the small canvas.
 type mask [ArtH][ArtW]bool

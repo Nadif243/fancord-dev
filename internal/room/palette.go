@@ -31,6 +31,7 @@ type Palette struct {
 	names  []string
 	colors []color.NRGBA
 	byRGB  map[color.NRGBA]string
+	dark   map[color.NRGBA]color.NRGBA // precomputed darker palette color for each opaque color in the palette
 }
 
 var paletteName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -82,6 +83,10 @@ func ParsePalette(r io.Reader) (*Palette, error) {
 	if len(problems) > 0 {
 		return nil, fmt.Errorf("palette: %s", strings.Join(problems, "; "))
 	}
+	p.dark = make(map[color.NRGBA]color.NRGBA, len(p.colors))
+	for _, c := range p.colors {
+		p.dark[c] = p.computeDarker(c)
+	}
 	return p, nil
 }
 
@@ -110,6 +115,15 @@ func (p *Palette) Colors() []color.NRGBA { return append([]color.NRGBA(nil), p.c
 // darker is the color of the right wall: the left wall's color made darker, then moved to the nearest palette color,
 // so the room never contains a color that is not in the palette.
 func (p *Palette) darker(c color.NRGBA) color.NRGBA {
+	key := color.NRGBA{R: c.R, G: c.G, B: c.B, A: 255}
+	if best, ok := p.dark[key]; ok {
+		best.A = c.A
+		return best
+	}
+	return p.computeDarker(c)
+}
+
+func (p *Palette) computeDarker(c color.NRGBA) color.NRGBA {
 	const keep = 0.70 // how much of the brightness stays
 	want := [3]float64{float64(c.R) * keep, float64(c.G) * keep, float64(c.B) * keep}
 	best, bestDist := p.colors[0], 1e18

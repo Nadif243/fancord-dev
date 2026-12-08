@@ -174,22 +174,22 @@ func (s *Studio) previewSprite(spec PreviewSpec) (*image.NRGBA, error) {
 		return wallSwatch(img, s.lib.Palette()), nil
 	case PreviewFurniture:
 		if img, ok := s.lib.Furniture(spec.ID); ok {
-			return img, nil
+			return trimTransparent(img), nil
 		}
 		return placeholder(max(1, spec.W), max(1, spec.D)), nil
 	case PreviewWallDecor:
 		if img, ok := s.lib.Decor(spec.ID); ok {
-			return img, nil
+			return trimTransparent(img), nil
 		}
 		return decorPlaceholder(max(1, spec.W), max(1, spec.D)), nil
 	case PreviewFood:
 		if img, ok := s.lib.Food(spec.ID); ok {
-			return img, nil
+			return trimTransparent(img), nil
 		}
 		return foodPlaceholder(), nil
 	case PreviewToken:
 		if img, ok := s.lib.Token(spec.ID); ok {
-			return img, nil
+			return trimTransparent(img), nil
 		}
 		return tokenPlaceholder(), nil
 	default:
@@ -426,6 +426,30 @@ func stampClipped(dst, src *image.NRGBA, x, y int, clip image.Rectangle) {
 			}
 		}
 	}
+}
+
+// trimTransparent crops empty transparent borders around a sprite so embed preview cards center and zoom the artwork cleanly.
+func trimTransparent(src *image.NRGBA) *image.NRGBA {
+	b := src.Bounds()
+	minX, minY := b.Max.X, b.Max.Y
+	maxX, maxY := b.Min.X-1, b.Min.Y-1
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if src.NRGBAAt(x, y).A != 0 {
+				minX = min(minX, x)
+				minY = min(minY, y)
+				maxX = max(maxX, x)
+				maxY = max(maxY, y)
+			}
+		}
+	}
+	if maxX < minX || maxY < minY {
+		return src
+	}
+	w, h := maxX-minX+1, maxY-minY+1
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(out, out.Bounds(), src, image.Pt(minX, minY), draw.Src)
+	return out
 }
 
 // dimRect softly darkens a card interior toward colInk so sold-out or owned slots read as unavailable.

@@ -70,7 +70,9 @@ func Load(fsys fs.FS) (*Library, error) {
 	problems = append(problems, errs...)
 	lib.furn, lib.furnRight, lib.furnFile, errs = loadDirectionalDir(fsys, dirFurn, "furniture_", checkFurniture, checkFurniture) // furniture may not be drawn yet
 	problems = append(problems, errs...)
-	lib.decor, lib.decorRight, lib.decorFile, errs = loadDirectionalDir(fsys, dirDecor, "decor_", checkDecor, checkDecorRight) // wall decor may not be drawn yet either
+	// Wall decor _left faces front-left (sits on the right wall, band slopes down-right);
+	// _right faces front-right (sits on the left wall, band slopes up-right). Plain <id>.png stays left-wall.
+	lib.decor, lib.decorRight, lib.decorFile, errs = loadDecorDir(fsys, dirDecor, "decor_")
 	problems = append(problems, errs...)
 	lib.foods, errs = loadDir(fsys, dirFoods, "food_", true, checkIcon) // food icons may not be drawn yet
 	problems = append(problems, errs...)
@@ -193,6 +195,90 @@ func loadDirectionalDir(fsys fs.FS, dir, prefix string, checkLeft, checkRight fu
 				err = checkRight(img)
 			} else {
 				err = checkLeft(img)
+			}
+		}
+		if err != nil {
+			problems = append(problems, fmt.Errorf("%s/%s: %w", dir, name, err))
+			continue
+		}
+		switch {
+		case isRight:
+			right[id] = img
+		case isLeft:
+			left[id] = img
+			leftStem[id] = stem
+			explicitLeft[id] = true
+		default:
+			left[id] = img
+			leftStem[id] = stem
+			plain[id] = true
+		}
+	}
+
+	for id := range plain {
+		if explicitLeft[id] || right[id] != nil {
+			problems = append(problems, fmt.Errorf("%s/%s.png: do not mix %s.png with %s_left.png or %s_right.png", dir, id, id, id, id))
+		}
+	}
+	for id := range right {
+		if !explicitLeft[id] && !plain[id] {
+			problems = append(problems, fmt.Errorf("%s/%s_right.png: missing %s_left.png (the default/left sprite is required)", dir, id, id))
+		}
+	}
+	return left, right, leftStem, problems
+}
+
+// loadDecorDir loads wall_decor/ using the facing convention:
+//   - <id>_left.png faces front-left (right wall, band slopes down-right via checkDecorRight) and is used for embed previews
+//   - <id>_right.png faces front-right (left wall, band slopes up-right via checkDecor)
+//   - plain <id>.png is a single left-wall sprite (band slopes up-right via checkDecor), mirrored automatically for the right wall.
+func loadDecorDir(fsys fs.FS, dir, prefix string) (left, right map[string]*image.NRGBA, leftStem map[string]string, problems []error) {
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		return nil, nil, nil, []error{fmt.Errorf("%s: %w", dir, err)}
+	}
+	left = map[string]*image.NRGBA{}
+	right = map[string]*image.NRGBA{}
+	leftStem = map[string]string{}
+	plain := map[string]bool{}
+	explicitLeft := map[string]bool{}
+
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() && strings.HasPrefix(name, "README") {
+			continue
+		}
+		if e.IsDir() || !strings.HasSuffix(name, ".png") {
+			problems = append(problems, fmt.Errorf("%s/%s: only .png files belong here", dir, name))
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".png")
+		var (
+			id      = stem
+			isLeft  bool
+			isRight bool
+		)
+		switch {
+		case strings.HasSuffix(stem, "_left"):
+			id = strings.TrimSuffix(stem, "_left")
+			isLeft = true
+		case strings.HasSuffix(stem, "_right"):
+			id = strings.TrimSuffix(stem, "_right")
+			isRight = true
+		}
+		if !idPattern.MatchString(id) || !strings.HasPrefix(id, prefix) {
+			problems = append(problems, fmt.Errorf("%s/%s: the item ID %q must be lowercase letters, digits and _ (at most 40), starting with %q", dir, name, id, prefix))
+			continue
+		}
+		img, err := readPNG(fsys, dir+"/"+name)
+		if err == nil {
+			err = checkPixels(img)
+		}
+		if err == nil {
+			if isLeft {
+				err = checkDecorRight(img) // faces front-left -> right wall slope
+			} else {
+				err = checkDecor(img) // _right or plain -> left wall slope
 			}
 		}
 		if err != nil {
@@ -421,17 +507,32 @@ func (l *Library) DecorIDs() []string { return sortedKeys(l.decor) }
 // Decor gives the left/default wall decor picture by ID (used for left wall and embed previews).
 func (l *Library) Decor(id string) (*image.NRGBA, bool) { img, ok := l.decor[id]; return img, ok }
 
-// DecorSprite returns the sprite to hang on the left or right wall.
-// When right is true and a custom <id>_right.png exists, preShaded is true so the renderer draws it as-is without flipping or darkening.
-// Otherwise preShaded is false and the renderer mirrors and shades the left/default sprite.
-func (l *Library) DecorSprite(id string, right bool) (img *image.NRGBA, preShaded bool, ok bool) {
-	if right {
-		if r, found := l.decorRight[id]; found {
-			return r, true, true
-		}
+// DecorSprite returns the sprite to hang on the left wall (rightWall=false) or right wall (rightWall=true).
+// Because directional wall_decor files are named by the direction they FACE:
+//   - <id>_right.png faces front-right and sits on the LEFT wall (drawn as-is)
+//   - <id>_left.png faces front-left and sits on the RIGHT wall (drawn as-is)
+//   - plain <id>.png is a left-wall sprite (drawn as-is on left wall, shade-mirrored on right wall).
+func (l *Library) DecorSprite(id string, rightWall bool) (img *image.NRGBA, preShaded bool, ok bool) {
+	stem := l.decorFile[id]
+	isExplicitLeft := strings.HasSuffix(stem, "_left")
+	if !isExplicitLeft {
+		// Plain <id>.png: drawn for left wall, auto shade-mirrored for right wall.
+		img, ok = l.decor[id]
+		return img, false, ok
 	}
-	img, ok = l.decor[id]
-	return img, false, ok
+	if rightWall {
+		// Right wall faces front-left -> use <id>_left.png directly!
+		img, ok = l.decor[id]
+		return img, true, ok
+	}
+	// Left wall faces front-right -> use <id>_right.png if present; otherwise flip <id>_left.png!
+	if r, found := l.decorRight[id]; found {
+		return r, true, true
+	}
+	if base, found := l.decor[id]; found {
+		return flipH(base), true, true
+	}
+	return nil, false, false
 }
 
 // Furniture gives the left/default furniture picture by ID (used for default facing and embed previews).

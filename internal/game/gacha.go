@@ -59,6 +59,13 @@ type PoolEntry struct {
 	Have   bool // the player has it (a variant in the team, a style, or any copy of furniture or decoration)
 }
 
+// RareStepView describes one pity-range rare chance step for display in /gacha info.
+type RareStepView struct {
+	From    int // 1-based pull number within a pity cycle
+	To      int // inclusive
+	Percent int
+}
+
 // GachaView is the gacha as one player sees it.
 type GachaView struct {
 	PullCost           int
@@ -66,7 +73,9 @@ type GachaView struct {
 	Tickets            int
 	Fragments          int
 	CraftCost          int
-	RarePercent        int
+	RarePercent        int            // player's current pull rare chance (%)
+	RareSteps          []RareStepView // stepped rare curve when configured
+	RareGalihPercent   int            // chance (%) a rare drop is a Rare Galih (0 = flat pool)
 	PityAfter          int
 	DuplicateFragments map[string]int
 	Pulls              int    // pulls so far
@@ -91,10 +100,23 @@ func (s *Service) have(p *player.Player, it catalog.Item) bool {
 
 func (s *Service) gachaOf(p *player.Player) GachaView {
 	g := s.tune.Gacha
+	pullInCycle := p.Pity[PityKey] + 1
+	curRare := g.RareChance(pullInCycle)
+	if pullInCycle >= g.PityAfter {
+		curRare = 100
+	}
 	v := GachaView{
 		PullCost: g.PullCost, Coins: p.Coins, Tickets: p.Inventory[catalog.PullToken], Fragments: p.Fragments, CraftCost: g.CraftCost,
-		RarePercent: g.RarePercent, PityAfter: g.PityAfter, DuplicateFragments: map[string]int{}, Pulls: p.Achievements[AchPulls],
+		RarePercent: curRare, RareGalihPercent: g.RareGalihPercent, PityAfter: g.PityAfter, DuplicateFragments: map[string]int{}, Pulls: p.Achievements[AchPulls],
 		UntilRare: max(1, g.PityAfter-p.Pity[PityKey]),
+	}
+	prev := 1
+	for _, st := range g.RareSteps {
+		v.RareSteps = append(v.RareSteps, RareStepView{From: prev, To: st.UpTo, Percent: st.Percent})
+		prev = st.UpTo + 1
+	}
+	if len(v.RareSteps) > 0 && prev < g.PityAfter {
+		v.RareSteps = append(v.RareSteps, RareStepView{From: prev, To: g.PityAfter - 1, Percent: g.RarePercent})
 	}
 	for r, n := range g.DuplicateFragments {
 		v.DuplicateFragments[r] = n
@@ -147,10 +169,15 @@ func (s *Service) Pull(userID, pay string) (PullResult, error) {
 	if pay != PayAuto && pay != PayCoins && pay != PayTicket {
 		return PullResult{}, ErrBadPayment
 	}
-	var common, rare []catalog.Item
+	var common, rare, rareGalih, rareOther []catalog.Item
 	for _, it := range s.cat.GachaPool() {
 		if it.Rarity == catalog.Rare {
 			rare = append(rare, it)
+			if it.Kind == catalog.Galih {
+				rareGalih = append(rareGalih, it)
+			} else {
+				rareOther = append(rareOther, it)
+			}
 		} else {
 			common = append(common, it)
 		}
@@ -178,12 +205,20 @@ func (s *Service) Pull(userID, pay string) (PullResult, error) {
 			return false, ErrNotEnoughCoins
 		}
 
-		// the rarity: certain after enough pulls without a rare, otherwise by chance
-		forced := p.Pity[PityKey]+1 >= g.PityAfter
-		wantRare := forced || s.pick(100) < g.RarePercent
+		// the rarity: certain after enough pulls without a rare, otherwise by stepped/base chance
+		pullInCycle := p.Pity[PityKey] + 1
+		forced := pullInCycle >= g.PityAfter
+		wantRare := forced || s.pick(100) < g.RareChance(pullInCycle)
 		list := common
 		if wantRare {
 			list = rare
+			if g.RareGalihPercent > 0 && len(rareGalih) > 0 && len(rareOther) > 0 {
+				if s.pick(100) < g.RareGalihPercent {
+					list = rareGalih
+				} else {
+					list = rareOther
+				}
+			}
 		}
 		if len(list) == 0 { // a rarity with nothing in it (the asset check refuses that file; this only keeps the game standing)
 			if wantRare {

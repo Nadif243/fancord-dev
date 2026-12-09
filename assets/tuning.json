@@ -3,13 +3,16 @@
 
   "streak": { "grace_days": 4 },
 
-  "daily":  { "coins": 40,  "streak_bonus_per_day": 4, "streak_bonus_max": 40, "food": "food_berry", "food_count": 1 },
-  "weekly": { "coins": 200, "food": "food_berry", "food_count": 3 },
+  "daily":  { "coins": 40,  "streak_bonus_per_day": 4, "streak_bonus_max": 40, "food": "food_berry", "food_count": 2 },
+  "weekly": { "coins": 200, "food": "food_berry", "food_count": 7 },
 
-  "foods": { "food_berry": 10, "food_fish_cake": 25 },
+  "foods": { "food_berry": 10, "food_dango": 18, "food_fish_cake": 28, "food_bamboo": 40 },
 
   "care": {
-    "rounds": [ { "coins": 10, "bond_percent": 100 }, { "coins": 2, "bond_percent": 25 } ],
+    "rounds": [
+      { "coins": 10, "bond_percent": 100 },
+      { "coins": 2,  "bond_percent": 100, "no_food": true }
+    ],
     "water_bond": 2,
     "water_only_days_before_decay": 7,
     "water_decay": 3
@@ -26,20 +29,30 @@
   },
 
   "shop": {
-  "slots": 5,
-  "stock": { "common": 2, "rare": 1 },
-  "prices": { "common": 60, "rare": 180 },
-  "price_overrides": { "food_berry": 8, "food_fish_cake": 20 },
-  "always": ["food_berry", "food_fish_cake"],
-  "rooms": [400, 900, 1600]
+    "slots": 5,
+    "stock": { "common": 2, "rare": 1 },
+    "prices": { "common": 60, "rare": 180 },
+    "price_overrides": {
+      "food_berry": 8,
+      "food_dango": 16,
+      "food_fish_cake": 28,
+      "food_bamboo": 45
+    },
+    "always": ["food_berry", "food_dango", "food_fish_cake", "food_bamboo"],
+    "rooms": [1000, 2000, 4000]
   },
 
   "gacha": {
-  "pull_cost": 100,
-  "rare_percent": 12,
-  "pity_after": 20,
-  "duplicate_fragments": { "common": 3, "rare": 8 },
-  "craft_cost": 10
+    "pull_cost": 100,
+    "rare_percent": 10,
+    "rare_steps": [
+      { "up_to": 10, "percent": 5 },
+      { "up_to": 32, "percent": 10 }
+    ],
+    "pity_after": 33,
+    "rare_galih_percent": 25,
+    "duplicate_fragments": { "common": 3, "rare": 8 },
+    "craft_cost": 10
   },
 
   "extract": { "price": 4000 }

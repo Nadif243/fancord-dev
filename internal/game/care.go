@@ -25,6 +25,7 @@ type CareOne struct {
 // CareResult is the answer to "care all".
 type CareResult struct {
 	Done       bool // false: every round of today was already used, and nothing changed
+	FreeRound  bool // true when this round did not consume food (no_food round)
 	Round      int  // which press of the day this was, from 1
 	RoundsLeft int  // presses still possible today
 	Coins      int
@@ -67,27 +68,29 @@ func (s *Service) Care(userID string) (CareResult, error) {
 		}
 		round := rounds[p.Today.Care]
 		first := p.Today.Care == 0
-		res = CareResult{Done: true, Round: p.Today.Care + 1, RoundsLeft: len(rounds) - p.Today.Care - 1, Coins: round.Coins}
+		res = CareResult{Done: true, FreeRound: round.NoFood, Round: p.Today.Care + 1, RoundsLeft: len(rounds) - p.Today.Care - 1, Coins: round.Coins}
 
 		for i := range p.Galih {
 			g := &p.Galih[i]
 			one := CareOne{Slot: i, Variant: g.Variant, GalihName: s.nameOf(g.Variant)}
 			points := s.tune.Care.WaterBond
-			if food, ok := s.tune.BestFood(p.Inventory); ok {
-				points = s.tune.Foods[food]
-				one.Food, one.FoodName = food, s.nameOf(food)
-				if p.Inventory[food]--; p.Inventory[food] == 0 {
-					delete(p.Inventory, food) // the record never holds an item with a count of 0
+			if !round.NoFood {
+				if food, ok := s.tune.BestFood(p.Inventory); ok {
+					points = s.tune.Foods[food]
+					one.Food, one.FoodName = food, s.nameOf(food)
+					if p.Inventory[food]--; p.Inventory[food] == 0 {
+						delete(p.Inventory, food) // the record never holds an item with a count of 0
+					}
+					g.Bond.WaterDays = 0
+				} else if first {
+					g.Bond.WaterDays++
 				}
-				g.Bond.WaterDays = 0
-			} else if first {
-				g.Bond.WaterDays++
 			}
 			one.Points = points * round.BondPercent / 100
 			one.LevelsGained = s.addBond(&g.Bond, one.Points)
 
-			// A long run of water only slowly costs progress (never a level), and only on the first press of a day.
-			if first && one.Food == "" && g.Bond.WaterDays > s.tune.Care.WaterOnlyDaysBeforeDecay {
+			// A long run of water only slowly costs progress (never a level, never below 0), and only on a food-consuming first press of a day.
+			if first && !round.NoFood && one.Food == "" && g.Bond.WaterDays > s.tune.Care.WaterOnlyDaysBeforeDecay {
 				one.Decayed = min(g.Bond.Progress, s.tune.Care.WaterDecay)
 				g.Bond.Progress -= one.Decayed
 			}

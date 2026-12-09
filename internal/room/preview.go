@@ -103,12 +103,12 @@ func (s *Studio) RenderShelf(specs []PreviewSpec) ([]byte, error) {
 	})
 }
 
-// shelfColumns picks a balanced grid width: 1..4 in one row, 5..6 as 3x2, and 7+ as 4 columns.
+// shelfColumns picks a balanced grid width: 1..4 in one row, 5..6 or 9 as 3 columns (e.g. 3x3 for 5 rotating + 4 foods), and 7..8 or 10+ as 4 columns.
 func shelfColumns(n int) int {
 	switch {
 	case n <= 4:
 		return max(1, n)
-	case n <= 6:
+	case n <= 6 || n == 9:
 		return 3
 	default:
 		return 4

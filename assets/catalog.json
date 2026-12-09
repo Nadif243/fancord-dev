@@ -56,7 +56,9 @@
     { "id": "furniture_zabuton_sakura",        "name": "Sakura Zabuton",         "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "rare",   "status": "live", "sources": ["shop", "gacha"] },
 
     { "id": "food_berry",     "kind": "food", "rarity": "common", "status": "live", "sources": ["reward", "shop"] },
+    { "id": "food_dango",     "kind": "food", "rarity": "common", "status": "live", "sources": ["shop"] },
     { "id": "food_fish_cake", "kind": "food", "rarity": "common", "status": "live", "sources": ["shop"] },
+    { "id": "food_bamboo",    "kind": "food", "rarity": "common", "status": "live", "sources": ["shop"] },
 
     { "id": "decor_poster_galih",    "name": "Night Poster",    "kind": "wall_decor", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["shop", "gacha"] },
     { "id": "decor_wide_shelf",      "name": "Wide Shelf",      "kind": "wall_decor", "footprint": { "w": 2, "d": 1 }, "rarity": "rare",   "status": "live", "sources": ["shop"] },

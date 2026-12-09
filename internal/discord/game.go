@@ -705,7 +705,7 @@ func statusText(v game.StatusView) msg.Status {
 }
 
 func careText(res game.CareResult) msg.Care {
-	c := msg.Care{Done: res.Done, Round: res.Round, RoundsLeft: res.RoundsLeft, Coins: res.Coins}
+	c := msg.Care{Done: res.Done, FreeRound: res.FreeRound, Round: res.Round, RoundsLeft: res.RoundsLeft, Coins: res.Coins}
 	for _, g := range res.Galih {
 		c.Galih = append(c.Galih, msg.CareOne{
 			Galih: g.GalihName, Food: g.FoodName, Points: g.Points, LevelsGained: g.LevelsGained, Decayed: g.Decayed,

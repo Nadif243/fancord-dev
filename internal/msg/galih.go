@@ -315,6 +315,7 @@ type CareOne struct {
 
 type Care struct {
 	Done       bool
+	FreeRound  bool // true when the round did not consume food (free interaction round)
 	Round      int
 	RoundsLeft int
 	Coins      int
@@ -331,10 +332,13 @@ func GalihCare(c Care, done []Collected) string {
 	fmt.Fprintf(&b, "**Perawatan ke-%d**: +%d koin. Sisa hari ini: %dx.\n", c.Round, c.Coins, c.RoundsLeft)
 	water := false
 	for _, g := range c.Galih {
-		if g.Food == "" {
+		switch {
+		case c.FreeRound:
+			fmt.Fprintf(&b, "• **%s** diajak main", escape(g.Galih))
+		case g.Food == "":
 			water = true
 			fmt.Fprintf(&b, "• **%s** hanya minum air", escape(g.Galih))
-		} else {
+		default:
 			fmt.Fprintf(&b, "• **%s** makan %s", escape(g.Galih), escape(g.Food))
 		}
 		fmt.Fprintf(&b, " (+%d afeksi) · %s", g.Points, bondText(g.Level, g.Progress, g.Need))
@@ -552,10 +556,13 @@ func GalihExtractsField(items [][]StatPart) string {
 func GalihCareLines(c Care) (lines string, foodGone bool) {
 	var b strings.Builder
 	for _, g := range c.Galih {
-		if g.Food == "" {
+		switch {
+		case c.FreeRound:
+			fmt.Fprintf(&b, "• **%s** diajak main", escape(g.Galih))
+		case g.Food == "":
 			foodGone = true
 			fmt.Fprintf(&b, "• **%s** minum air", escape(g.Galih))
-		} else {
+		default:
 			fmt.Fprintf(&b, "• **%s** makan %s", escape(g.Galih), escape(g.Food))
 		}
 		fmt.Fprintf(&b, " (+%d) · %s", g.Points, bondText(g.Level, g.Progress, g.Need))

@@ -113,8 +113,11 @@ func gachaFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wh
 func gachaText(v game.GachaView) msg.GachaShown {
 	out := msg.GachaShown{
 		PullCost: v.PullCost, Coins: v.Coins, Tickets: v.Tickets, Fragments: v.Fragments, CraftCost: v.CraftCost,
-		RarePercent: v.RarePercent, PityAfter: v.PityAfter, UntilRare: v.UntilRare, Pulls: v.Pulls,
+		RarePercent: v.RarePercent, RareGalihPercent: v.RareGalihPercent, PityAfter: v.PityAfter, UntilRare: v.UntilRare, Pulls: v.Pulls,
 		DupCommon: v.DuplicateFragments["common"], DupRare: v.DuplicateFragments["rare"], Offer: v.Offer,
+	}
+	for _, st := range v.RareSteps {
+		out.RareSteps = append(out.RareSteps, msg.GachaRateStep{From: st.From, To: st.To, Percent: st.Percent})
 	}
 	for _, e := range v.Pool {
 		line := msg.GachaPoolLine{Name: e.Name, Have: e.Have}

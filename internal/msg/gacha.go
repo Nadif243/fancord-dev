@@ -59,10 +59,17 @@ type GachaPoolLine struct {
 	Have bool
 }
 
+// GachaRateStep is one pity-range rare chance step shown in /gacha info.
+type GachaRateStep struct {
+	From, To, Percent int
+}
+
 // GachaShown is everything /gacha info shows.
 type GachaShown struct {
 	PullCost, Coins, Tickets, Fragments, CraftCost int
-	RarePercent, PityAfter, UntilRare, Pulls       int
+	RarePercent, RareGalihPercent                  int
+	RareSteps                                      []GachaRateStep
+	PityAfter, UntilRare, Pulls                    int
 	DupCommon, DupRare                             int
 	Offer                                          string
 	Rare, Common                                   []GachaPoolLine
@@ -96,14 +103,34 @@ func GachaPoolField(lines []GachaPoolLine) string {
 	return poolList(lines, 900)
 }
 
+// gachaStepsSummary formats stepped rare rates like "5% (tarikan 1–10), 10% (11–32)".
+func gachaStepsSummary(steps []GachaRateStep) string {
+	parts := make([]string, 0, len(steps))
+	for i, st := range steps {
+		if i == 0 {
+			parts = append(parts, fmt.Sprintf("**%d%%** (tarikan %d–%d)", st.Percent, st.From, st.To))
+		} else {
+			parts = append(parts, fmt.Sprintf("**%d%%** (%d–%d)", st.Percent, st.From, st.To))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 // GachaInfoDesc builds the description of the /gacha info embed.
 func GachaInfoDesc(v GachaShown) string {
 	var b strings.Builder
 	if v.Offer != "" {
 		fmt.Fprintf(&b, "Galih baru **%s** masih menunggu keputusanmu (`/galih offer`). Kamu belum bisa menarik lagi sampai selesai.\n\n", escape(v.Offer))
 	}
-	fmt.Fprintf(&b, "Biaya tarik: **%d koin** atau **1 kristal** · Peluang langka: **%d%%**\n", v.PullCost, v.RarePercent)
-	fmt.Fprintf(&b, "Pity: tarikan ke-**%d** tanpa barang langka pasti langka.\n", v.PityAfter)
+	fmt.Fprintf(&b, "Biaya tarik: **%d koin** atau **1 kristal** · Peluang langka sekarang: **%d%%**\n", v.PullCost, v.RarePercent)
+	if len(v.RareSteps) > 0 {
+		fmt.Fprintf(&b, "Peluang langka: %s · Pity ke-**%d** pasti langka.\n", gachaStepsSummary(v.RareSteps), v.PityAfter)
+	} else {
+		fmt.Fprintf(&b, "Pity: tarikan ke-**%d** tanpa barang langka pasti langka.\n", v.PityAfter)
+	}
+	if v.RareGalihPercent > 0 {
+		fmt.Fprintf(&b, "Saat dapat langka: **%d%%** Galih langka, **%d%%** furnitur/dekorasi/gaya langka.\n", v.RareGalihPercent, 100-v.RareGalihPercent)
+	}
 	fmt.Fprintf(&b, "Duplikat Galih/gaya jadi fragmen (**+%d** umum, **+%d** langka). **%d fragmen** = 1 kristal (`/gacha craft`).", v.DupCommon, v.DupRare, v.CraftCost)
 	return b.String()
 }

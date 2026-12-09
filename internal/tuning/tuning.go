@@ -33,9 +33,11 @@ type Daily struct {
 }
 
 // CareRound is one press of "care all" in a day. The first round of the day pays the most; the next ones pay less, so extra play gives only a small bonus.
+// When NoFood is true, the round is a free interaction that does not consume food and never adds to water-only decay days.
 type CareRound struct {
-	Coins       int `json:"coins"`
-	BondPercent int `json:"bond_percent"` // how much of the full bond points the round gives (100 = all)
+	Coins       int  `json:"coins"`
+	BondPercent int  `json:"bond_percent"` // how much of the full bond points the round gives (100 = all)
+	NoFood      bool `json:"no_food,omitempty"`
 }
 
 // Care is feeding.
@@ -98,18 +100,38 @@ type Shop struct {
 	Rooms []int `json:"rooms"`
 }
 
+// RareStep sets the rare drop percentage up through pull UpTo (1-based within a pity cycle).
+type RareStep struct {
+	UpTo    int `json:"up_to"`
+	Percent int `json:"percent"`
+}
+
 // Gacha is the numbers of the pull machine.
 type Gacha struct {
 	// PullCost is the price of one pull in coins (a pull ticket pays for one pull as well).
 	PullCost int `json:"pull_cost"`
-	// RarePercent is the chance in percent that one pull is rare.
+	// RarePercent is the base/fallback chance in percent that one pull is rare (used when RareSteps is omitted or exceeded).
 	RarePercent int `json:"rare_percent"`
+	// RareSteps optionally varies the rare chance by pity count (pull 1..PityAfter-1 within a cycle).
+	RareSteps []RareStep `json:"rare_steps,omitempty"`
 	// PityAfter is the comfort rule: the PityAfter-th pull in a row without a rare is a rare for sure.
 	PityAfter int `json:"pity_after"`
+	// RareGalihPercent is the chance (1..99) that a rare drop is a Rare Galih rather than rare furniture/decor/style. 0 uses a flat pool.
+	RareGalihPercent int `json:"rare_galih_percent,omitempty"`
 	// DuplicateFragments is how many fragments a pull of something the player already has turns into, by rarity ("common", "rare").
 	DuplicateFragments map[string]int `json:"duplicate_fragments"`
 	// CraftCost is how many fragments make one pull ticket. A duplicate always gives fewer fragments than this, so a fragment is always worth less than a pull.
 	CraftCost int `json:"craft_cost"`
+}
+
+// RareChance returns the rare drop chance (%) for the given 1-based pull number within the current pity cycle.
+func (g Gacha) RareChance(pullInCycle int) int {
+	for _, st := range g.RareSteps {
+		if pullInCycle <= st.UpTo {
+			return st.Percent
+		}
+	}
+	return g.RarePercent
 }
 
 // Extract is the numbers of stat extraction.
@@ -300,6 +322,19 @@ func (t *Tuning) checkGacha(inRange func(string, int, int, int), add func(string
 	inRange("gacha.pull_cost", g.PullCost, 1, 1000000)
 	inRange("gacha.rare_percent", g.RarePercent, 1, 50)
 	inRange("gacha.pity_after", g.PityAfter, 2, 500)
+	if g.RareGalihPercent != 0 {
+		inRange("gacha.rare_galih_percent", g.RareGalihPercent, 1, 99)
+	}
+	prevUpTo := 0
+	for i, st := range g.RareSteps {
+		name := fmt.Sprintf("gacha.rare_steps[%d]", i)
+		inRange(name+".up_to", st.UpTo, 1, g.PityAfter-1)
+		inRange(name+".percent", st.Percent, 1, 50)
+		if st.UpTo <= prevUpTo {
+			add("%s.up_to (%d) must be greater than the previous step (%d)", name, st.UpTo, prevUpTo)
+		}
+		prevUpTo = st.UpTo
+	}
 	inRange("gacha.craft_cost", g.CraftCost, 2, 1000)
 	for _, r := range shopRarities {
 		v, ok := g.DuplicateFragments[r]
@@ -322,8 +357,8 @@ func (t *Tuning) checkGacha(inRange func(string, int, int, int), add func(string
 	}
 }
 
-// extractTimes is how many times dearer than the dearest other price extraction must be.
-const extractTimes = 2
+// extractTimes is the minimum ratio of extract price to the dearest other price in the game (at least 1x).
+const extractTimes = 1
 
 func (t *Tuning) checkExtract(inRange func(string, int, int, int), add func(string, ...any)) {
 	inRange("extract.price", t.Extract.Price, 1, 10000000)
@@ -338,7 +373,7 @@ func (t *Tuning) checkExtract(inRange func(string, int, int, int), add func(stri
 		dearest = max(dearest, price)
 	}
 	if t.Extract.Price < extractTimes*dearest {
-		add("extract.price %d is less than %d times the dearest other price (%d): moving trained stats must cost much more than anything else", t.Extract.Price, extractTimes, dearest)
+		add("extract.price %d is less than the dearest other price (%d): moving trained stats must cost at least as much", t.Extract.Price, dearest)
 	}
 }
 

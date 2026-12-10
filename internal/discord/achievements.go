@@ -10,21 +10,32 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/msg"
 )
 
-// appendUnlockedField appends a "Pencapaian Baru!" field to embed whenever a command unlocked 1+ achievements.
+// appendUnlockedField appends "Pencapaian Baru!" and/or "Set Item Lengkap!" fields to embed whenever a command unlocked any.
 func appendUnlockedField(embed *discordgo.MessageEmbed, unlocked []game.AchievementUnlocked) {
 	if embed == nil || len(unlocked) == 0 {
 		return
 	}
-	lines := make([]msg.AchUnlockedLine, 0, len(unlocked))
+	var achLines, setLines []msg.AchUnlockedLine
 	for _, u := range unlocked {
-		lines = append(lines, msg.AchUnlockedLine{
+		line := msg.AchUnlockedLine{
 			Name:   u.Name,
 			Reward: achRewardMsg(u.Reward),
-		})
+		}
+		if u.IsSet {
+			setLines = append(setLines, line)
+		} else {
+			achLines = append(achLines, line)
+		}
 	}
-	if text := msg.AchUnlockedField(lines); text != "" {
+	if text := msg.AchUnlockedField(achLines); text != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
 			Name:  msg.AchFieldUnlocked,
+			Value: text,
+		})
+	}
+	if text := msg.SetUnlockedField(setLines); text != "" {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
+			Name:  msg.SetFieldUnlocked,
 			Value: text,
 		})
 	}

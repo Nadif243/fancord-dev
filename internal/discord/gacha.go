@@ -180,18 +180,22 @@ func (r *Router) gachaPullEmbed(i *discordgo.InteractionCreate, res game.PullRes
 	if rare {
 		color = colorRare
 	}
+	fields := []*discordgo.MessageEmbedField{
+		{Name: msg.GachaFieldKind, Value: msg.ShopKindLabel(string(res.Kind)), Inline: true},
+		{Name: msg.GachaFieldRarity, Value: msg.GachaPullRarityText(rare, res.Forced), Inline: true},
+		{Name: msg.GachaFieldPaid, Value: msg.GachaPullPaidText(shown), Inline: true},
+		{Name: msg.GachaFieldPity, Value: msg.GachaPityText(res.UntilRare), Inline: true},
+	}
+	if res.Set != "" {
+		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.SetFieldBadge, Value: res.Set, Inline: true})
+	}
 	embed := &discordgo.MessageEmbed{
 		Author:      embedAuthor(i, msg.GachaPullHeader),
 		Title:       msg.GachaPullTitle(res.Name, rare),
 		Description: msg.GachaPullOutcomeDesc(shown),
 		Color:       color,
-		Fields: []*discordgo.MessageEmbedField{
-			{Name: msg.GachaFieldKind, Value: msg.ShopKindLabel(string(res.Kind)), Inline: true},
-			{Name: msg.GachaFieldRarity, Value: msg.GachaPullRarityText(rare, res.Forced), Inline: true},
-			{Name: msg.GachaFieldPaid, Value: msg.GachaPullPaidText(shown), Inline: true},
-			{Name: msg.GachaFieldPity, Value: msg.GachaPityText(res.UntilRare), Inline: true},
-		},
-		Footer: &discordgo.MessageEmbedFooter{Text: msg.GachaPullFooter(res.Pulls, res.Outcome == game.OutcomeOffer)},
+		Fields:      fields,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.GachaPullFooter(res.Pulls, res.Outcome == game.OutcomeOffer)},
 	}
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})

@@ -151,6 +151,7 @@ type PullResult struct {
 	Name      string
 	Kind      catalog.Kind
 	Rarity    catalog.Rarity
+	Set       string // display name of the item set this belongs to ("" when standalone)
 	Outcome   Outcome
 	Slot      int  // the team place (from 1) a new Galih took; 0 otherwise
 	Fragments int  // fragments this pull gave (a duplicate)
@@ -250,7 +251,7 @@ func (s *Service) Pull(userID, pay string) (PullResult, error) {
 		p.Achievements[AchPulls]++
 
 		// what the item does for the player
-		res = PullResult{Item: it.ID, Name: it.Title(), Kind: it.Kind, Rarity: it.Rarity, Forced: forced && it.Rarity == catalog.Rare, Ticket: useTicket}
+		res = PullResult{Item: it.ID, Name: it.Title(), Kind: it.Kind, Rarity: it.Rarity, Set: SetName(it.Set), Forced: forced && it.Rarity == catalog.Rare, Ticket: useTicket}
 		duplicate := false
 		switch it.Kind {
 		case catalog.Galih:

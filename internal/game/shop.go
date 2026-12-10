@@ -30,6 +30,7 @@ type ShopEntry struct {
 	Name   string
 	Kind   catalog.Kind
 	Rarity catalog.Rarity
+	Set    string // display name of the item set this belongs to ("" when standalone)
 	Price  int
 	// Left is how many copies this player may still buy today: 0 means none, and -1 means no limit.
 	Left int
@@ -124,7 +125,7 @@ func (s *Service) entryFor(p *player.Player, it catalog.Item, rotating bool, tod
 	if !ok {
 		return ShopEntry{}, false // a rarity the shop does not sell; the catalog check refuses it, this only keeps the shop standing
 	}
-	e := ShopEntry{ID: it.ID, Name: it.Title(), Kind: it.Kind, Rarity: it.Rarity, Price: price, Left: -1, Owned: s.owned(p, it)}
+	e := ShopEntry{ID: it.ID, Name: it.Title(), Kind: it.Kind, Rarity: it.Rarity, Set: SetName(it.Set), Price: price, Left: -1, Owned: s.owned(p, it)}
 	if !rotating {
 		return e, true
 	}

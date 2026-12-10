@@ -49,6 +49,16 @@ func (r *Router) addRoom() {
 			}}
 	}
 	style := &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "style", Description: msg.RoomStyleOption, Required: true, Autocomplete: true}
+	var setChoices []*discordgo.ApplicationCommandOptionChoice
+	if r.deps.Game != nil {
+		for _, c := range r.deps.Game.SetChoices() {
+			setChoices = append(setChoices, &discordgo.ApplicationCommandOptionChoice{Name: shortChoice(c.Title), Value: c.ID})
+		}
+	}
+	setOpt := &discordgo.ApplicationCommandOption{
+		Type: discordgo.ApplicationCommandOptionString, Name: "set", Description: msg.RoomApplySetOption,
+		Required: true, Choices: setChoices[:min(len(setChoices), 25)],
+	}
 	r.add(&discordgo.ApplicationCommand{
 		Name:        "room",
 		Description: msg.RoomDescription,
@@ -75,6 +85,8 @@ func (r *Router) addRoom() {
 				wallOption(), cell("column", msg.RoomColumnOption, player.Grid), cell("row", msg.RoomRowOption, player.WallRows), roomNumber()),
 			sub("floor", msg.RoomFloorDescription, style, roomNumber()),
 			sub("wall", msg.RoomWallDescription, style, roomNumber()),
+			sub("sets", msg.RoomSetsDescription),
+			sub("applyset", msg.RoomApplySetDescription, setOpt, roomNumber()),
 		},
 	}, r.handleRoom)
 	r.suggest["room"] = r.roomChoices
@@ -174,6 +186,10 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 		embed, files := r.roomActionEmbed(i, msg.RoomStyleSet(sub == "wall", res.ItemName, res.Room, res.Changed, nil), res)
 		return roomSayEmbed(s, i, sub, res.Changed, embed, files, nil)
+	case "sets":
+		return r.handleRoomSets(s, i, user)
+	case "applyset":
+		return r.handleRoomApplySet(s, i, user, room, optValue(args, "set"))
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }
@@ -240,6 +256,11 @@ func roomFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wha
 		game.ErrNotAStyle:         msg.RoomNotAStyle,
 		game.ErrStyleNotOwned:     msg.RoomStyleNotOwned,
 		game.ErrBadFacing:         msg.RoomBadFacing,
+		game.ErrUnknownSet:        msg.SetErrUnknown,
+		game.ErrSetIncomplete:     msg.SetErrIncomplete,
+		game.ErrSetAlreadyClaimed: msg.SetErrAlreadyClaimed,
+		game.ErrNoClaimableSets:   msg.SetErrNoneClaimable,
+		game.ErrSetItemInUse:      msg.SetErrItemInUse,
 	}
 	for sentinel, t := range text {
 		if errors.Is(err, sentinel) {

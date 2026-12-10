@@ -50,6 +50,7 @@ type StatusView struct {
 	Offer                 string          // the display name of a Galih waiting for a decision ("" when none)
 	Extracts              []catalog.Stats // the points left in each extracted-stat item
 	UnclaimedAchievements int             // how many unlocked achievements are ready to claim
+	UnclaimedSets         int             // how many completed item sets have unclaimed rewards
 	Settled               []TrainDone
 	Unlocked              []AchievementUnlocked
 }
@@ -75,6 +76,7 @@ func (s *Service) statusOf(p player.Player, now time.Time, settled []TrainDone) 
 	v := StatusView{
 		Coins: p.Coins, Fragments: p.Fragments, Settled: settled,
 		UnclaimedAchievements: countUnclaimedAchievements(p),
+		UnclaimedSets:         countUnclaimedSets(p),
 		Streak:                StreakNow(p.Streak, today, s.tune.Streak.GraceDays),
 		DailyReady:            p.Claims.Daily < today,
 		WeeklyReady:           p.Claims.Weekly < wib.Week(now),

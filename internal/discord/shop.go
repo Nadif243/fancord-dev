@@ -210,19 +210,23 @@ func (r *Router) shopItemEmbed(i *discordgo.InteractionCreate, v game.ShopView, 
 		title += " · " + msg.ShopRareBadge
 		color = colorRare
 	}
+	fields := []*discordgo.MessageEmbedField{
+		{Name: msg.ShopFieldKind, Value: msg.ShopKindLabel(string(e.Kind)), Inline: true},
+		{Name: msg.ShopFieldPrice, Value: fmt.Sprintf("%d koin", e.Price), Inline: true},
+		{Name: msg.ShopFieldWallet, Value: fmt.Sprintf("%d koin", v.Coins), Inline: true},
+		{Name: msg.ShopFieldStock, Value: msg.ShopStockText(e.Left, e.Owned, isStyle), Inline: true},
+		{Name: msg.ShopFieldOwned, Value: fmt.Sprintf("%d", e.Owned), Inline: true},
+	}
+	if e.Set != "" {
+		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.SetFieldBadge, Value: e.Set, Inline: true})
+	}
 	embed := &discordgo.MessageEmbed{
 		Author:      embedAuthor(i, msg.ShopDetailHeader),
 		Title:       title,
 		Description: notice,
 		Color:       color,
-		Fields: []*discordgo.MessageEmbedField{
-			{Name: msg.ShopFieldKind, Value: msg.ShopKindLabel(string(e.Kind)), Inline: true},
-			{Name: msg.ShopFieldPrice, Value: fmt.Sprintf("%d koin", e.Price), Inline: true},
-			{Name: msg.ShopFieldWallet, Value: fmt.Sprintf("%d koin", v.Coins), Inline: true},
-			{Name: msg.ShopFieldStock, Value: msg.ShopStockText(e.Left, e.Owned, isStyle), Inline: true},
-			{Name: msg.ShopFieldOwned, Value: fmt.Sprintf("%d", e.Owned), Inline: true},
-		},
-		Footer: &discordgo.MessageEmbedFooter{Text: msg.ShopDetailFooter},
+		Fields:      fields,
+		Footer:      &discordgo.MessageEmbedFooter{Text: msg.ShopDetailFooter},
 	}
 	if s := msg.RoomSettled(collectedText(settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})

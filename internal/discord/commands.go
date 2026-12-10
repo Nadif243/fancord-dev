@@ -429,6 +429,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 		r.onAchComponent(s, i, ac)
 		return
 	}
+	if sc, ok := parseSetComponent(customID); ok {
+		r.onSetComponent(s, i, sc)
+		return
+	}
 	if kind, videoID, ok := game.ParseStreamButton(customID); ok {
 		r.onStreamButton(s, i, kind, videoID)
 		return

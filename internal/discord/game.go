@@ -72,6 +72,13 @@ type GameService interface {
 	Achievements(userID string) (game.AchievementsView, error)
 	ClaimAchievement(userID, id string) (game.AchievementClaimResult, error)
 	ClaimAllAchievements(userID string) (game.AchievementClaimResult, error)
+
+	// item sets (see sets.go in the game package)
+	SetChoices() []game.Choice
+	Sets(userID string) (game.SetsView, error)
+	ClaimSet(userID, setID string) (game.AchievementClaimResult, error)
+	ClaimAllSets(userID string) (game.AchievementClaimResult, error)
+	ApplySet(userID, setID string, roomIdx int) (game.ApplySetResult, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.
@@ -516,6 +523,12 @@ func (r *Router) galihStatusEmbed(i *discordgo.InteractionCreate, v game.StatusV
 			desc += "\n"
 		}
 		desc += readyLine
+	}
+	if setLine := msg.SetStatusReadyLine(v.UnclaimedSets); setLine != "" {
+		if desc != "" {
+			desc += "\n"
+		}
+		desc += setLine
 	}
 	fields := []*discordgo.MessageEmbedField{
 		{Name: msg.GalihFieldCoins, Value: fmt.Sprintf("%d", st.Coins), Inline: true},

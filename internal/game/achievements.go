@@ -68,11 +68,12 @@ type AchievementFoodGrant struct {
 	Count int
 }
 
-// AchievementUnlocked is a lightweight summary of an achievement that just unlocked during a command.
+// AchievementUnlocked is a lightweight summary of an achievement or item set that just unlocked during a command.
 type AchievementUnlocked struct {
 	ID     string
 	Name   string
 	Reward AchievementReward
+	IsSet  bool // true when this unlock is a completed Item Set (claimed in /room sets)
 }
 
 // AchievementView is one achievement as shown in /galih achievements.
@@ -422,7 +423,9 @@ func (s *Service) evalAchievements(p *player.Player) ([]AchievementUnlocked, boo
 			})
 		}
 	}
-	return unlocked, synced || len(unlocked) > 0
+	setUnlocked, setChanged := s.evalSets(p)
+	unlocked = append(unlocked, setUnlocked...)
+	return unlocked, synced || setChanged || len(unlocked) > 0
 }
 
 // countUnclaimedAchievements returns how many achievements are currently in AchReady state.

@@ -9,6 +9,8 @@
 package saves
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -190,6 +192,67 @@ func (s *Store) Backup(day string) error {
 		return fmt.Errorf("finish backup %s: %w", day, err)
 	}
 	return s.prune()
+}
+
+// BackupZip refreshes today's disk backup and returns an in-memory .zip archive containing every player JSON file
+// under players/<id>.json plus any existing extraFiles (placed at the archive root by basename, e.g. streams.json).
+func (s *Store) BackupZip(day string, extraFiles ...string) ([]byte, int, error) {
+	if err := s.Backup(day); err != nil {
+		return nil, 0, err
+	}
+	ids, err := s.IDs()
+	if err != nil {
+		return nil, 0, err
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	count := 0
+	for _, id := range ids {
+		data, err := os.ReadFile(s.path(id))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			_ = zw.Close()
+			return nil, 0, fmt.Errorf("zip read player %s: %w", id, err)
+		}
+		w, err := zw.Create("players/" + id + ".json")
+		if err != nil {
+			_ = zw.Close()
+			return nil, 0, fmt.Errorf("zip entry %s: %w", id, err)
+		}
+		if _, err := w.Write(data); err != nil {
+			_ = zw.Close()
+			return nil, 0, fmt.Errorf("zip write %s: %w", id, err)
+		}
+		count++
+	}
+	for _, extra := range extraFiles {
+		if extra == "" {
+			continue
+		}
+		data, err := os.ReadFile(extra)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			_ = zw.Close()
+			return nil, 0, fmt.Errorf("zip read %s: %w", extra, err)
+		}
+		w, err := zw.Create(filepath.Base(extra))
+		if err != nil {
+			_ = zw.Close()
+			return nil, 0, fmt.Errorf("zip entry %s: %w", extra, err)
+		}
+		if _, err := w.Write(data); err != nil {
+			_ = zw.Close()
+			return nil, 0, fmt.Errorf("zip write %s: %w", extra, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, 0, fmt.Errorf("close backup zip: %w", err)
+	}
+	return buf.Bytes(), count, nil
 }
 
 // prune deletes the oldest daily backups beyond KeepBackupDays. Only folders named like a date are touched.

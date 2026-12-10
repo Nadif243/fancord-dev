@@ -133,17 +133,18 @@ type Pings struct {
 }
 
 type Config struct {
-	DataFile       string // where the bot remembers what it announced
-	HistoryFile    string // where it records every stream it sees, for the recap
-	PartnersFile   string // the collab partner list (CSV) the recap reads
-	WhichFile      string // the "who is meant?" questions about shared nicknames
-	RolesFile      string // the role panel: groups, roles, emoji and where the messages are
-	CollabFile     string // who people tagged as being in a stream, by hand
-	RodokFile      string // how many times each person has used /rodok on each other person
-	GlazeFile      string // the same for /glaze
-	SettingsFile   string // what /setup saved; it beats .env for channels and roles
-	GameDevClock   bool   // GAME_DEV_CLOCK: offers /devclock so staff can move the game clock forward; for the test bot only
-	GameDir        string // the Galih game's folder: one save file per player, and the daily backups
+	DataFile       string   // where the bot remembers what it announced
+	HistoryFile    string   // where it records every stream it sees, for the recap
+	PartnersFile   string   // the collab partner list (CSV) the recap reads
+	WhichFile      string   // the "who is meant?" questions about shared nicknames
+	RolesFile      string   // the role panel: groups, roles, emoji and where the messages are
+	CollabFile     string   // who people tagged as being in a stream, by hand
+	RodokFile      string   // how many times each person has used /rodok on each other person
+	GlazeFile      string   // the same for /glaze
+	SettingsFile   string   // what /setup saved; it beats .env for channels and roles
+	GameDevClock   bool     // GAME_DEV_CLOCK: offers /devclock so staff can move the game clock forward; for the test bot only
+	GameDevUsers   []string // GAME_DEV_USERS: Discord user IDs allowed to run sensitive /galihadmin mutations (give, take, repair)
+	GameDir        string   // the Galih game's folder: one save file per player, and the daily backups
 	Token          string
 	AppID          string
 	GuildID        string // optional: found from Channels.Test when empty
@@ -347,6 +348,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.GlazeFile = l.path("GLAZE_FILE", defaultGlazeFile)
 	c.GameDir = l.path("GAME_DIR", defaultGameDir)
 	c.GameDevClock = l.flag("GAME_DEV_CLOCK")
+	c.GameDevUsers = l.idList("GAME_DEV_USERS")
 	c.HistoryFile = l.path("HISTORY_FILE", defaultHistoryFile)
 	c.DataFile = l.path("DATA_FILE", defaultDataFile)
 

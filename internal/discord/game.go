@@ -79,6 +79,13 @@ type GameService interface {
 	ClaimSet(userID, setID string) (game.AchievementClaimResult, error)
 	ClaimAllSets(userID string) (game.AchievementClaimResult, error)
 	ApplySet(userID, setID string, roomIdx int) (game.ApplySetResult, error)
+
+	// admin tools (see admin.go in the game package)
+	Inspect(userID string) (game.InspectView, error)
+	AdminItems() []game.Choice
+	AdminGive(userID string, req game.AdminDelta) (game.AdminDeltaResult, error)
+	AdminTake(userID string, req game.AdminDelta) (game.AdminDeltaResult, error)
+	AdminRepair(userID, action string, streak int) (game.AdminRepairResult, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.

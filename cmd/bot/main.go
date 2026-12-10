@@ -41,6 +41,7 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/store"
 	"github.com/Nadif243/fancord-bot/internal/translate"
 	"github.com/Nadif243/fancord-bot/internal/which"
+	"github.com/Nadif243/fancord-bot/internal/wib"
 	"github.com/Nadif243/fancord-bot/internal/xapi"
 	"github.com/Nadif243/fancord-bot/internal/youtube"
 )
@@ -179,11 +180,17 @@ func run(log *slog.Logger) error {
 		gameNow, staffClock = clock.Now, clock
 		log.Warn("GAME_DEV_CLOCK is on: /devclock can move the game's time for every player; use it only on the test bot")
 	}
-	streamStore, err := game.OpenStreamStore(filepath.Join(cfg.GameDir, "streams.json"))
+	streamPath := filepath.Join(cfg.GameDir, "streams.json")
+	streamStore, err := game.OpenStreamStore(streamPath)
 	if err != nil {
 		return err
 	}
 	galih := game.New(art.Catalog, art.Tuning, saveStore, studio, log, gameNow).WithStreamStore(streamStore)
+	if len(cfg.GameDevUsers) > 0 {
+		log.Info("game dev users configured", "count", len(cfg.GameDevUsers))
+	} else {
+		log.Info("GAME_DEV_USERS is empty: /galihadmin give, take and repair are disabled")
+	}
 
 	// Wire real YouTube stream transitions (live / ended) and weekly recap special collabs into #game with no pings.
 	announcer.WithOnTransition(func(st broadcast.Stream) {
@@ -250,6 +257,8 @@ func run(log *slog.Logger) error {
 		Roles:                rolepanel.New(panelFile, panel, panel),
 		Room:                 studio,
 		Game:                 galih,
+		GameBackup:           saveBackuper{store: saveStore, extra: streamPath},
+		GameDevUsers:         cfg.GameDevUsers,
 		GameClock:            staffClock,
 		GameChannel:          live.Getter(settings.Game),
 		DevChannel:           live.Getter(settings.Staff),
@@ -510,4 +519,15 @@ func loadPartners(path string, log *slog.Logger) (*partners.Book, error) {
 	}
 	log.Info("partners file ready", "path", path, "partners", book.Len())
 	return book, nil
+}
+
+type saveBackuper struct {
+	store *saves.Store
+	extra string
+}
+
+func (b saveBackuper) BackupNow() (string, []byte, int, error) {
+	day := wib.Day(time.Now())
+	zipBytes, players, err := b.store.BackupZip(day, b.extra)
+	return day, zipBytes, players, err
 }

@@ -95,6 +95,8 @@ type Deps struct {
 	Roles            RolePanel            // nil when the role panel is off
 	Room             RoomShower           // nil when the game pictures are not loaded; /devroom is then not offered at all
 	Game             GameService          // nil when the game is off; /galih is then not offered at all
+	GameBackup       GameBackuper         // nil when game save backup is unavailable
+	GameDevUsers     []string             // Discord user IDs allowed to run /galihadmin give, take, repair
 	GameChannel      func() string        // where the game works; empty means it is not set up yet
 	GameClock        GameClock            // nil unless GAME_DEV_CLOCK is on; /devclock is then not offered at all
 
@@ -228,6 +230,7 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 		r.addRoom()
 		r.addShop()
 		r.addGacha()
+		r.addGameAdmin()
 	}
 
 	// /devrecap posts a past week's recap here, so the layout can be judged without waiting for Sunday.

@@ -118,6 +118,8 @@ const (
 	// X answers 402 when the account has no credits. Asking again every few minutes cannot help, so the relay waits this long between tries.
 	noCreditsStatus = 402
 	noCreditsPause  = time.Hour
+	// X answers 429 when a 15-minute rate-limit window is exceeded.
+	rateLimitStatus = 429
 	// Warn in ops when this share of the monthly cap is used.
 	warnAt = 0.8
 )
@@ -133,9 +135,10 @@ type Relay struct {
 
 	failures    int
 	alerted     bool
-	pausedUntil time.Time // after "no credits": no checks before this moment
+	pausedUntil time.Time // after "no credits" or HTTP 429: no checks before this moment
 	warned      string    // the month the 80% warning was sent for
 	capNoted    string    // the month the cap message was sent for
+	rateLogged  bool      // logs X's reported rate-limit ceiling once at Info for easy tuning of X_POLL_SECONDS
 
 	onLinks func(postID string, videoIDs []string)
 	pinger  Pinger     // the sender, when it can also ping; nil otherwise
@@ -242,6 +245,14 @@ func (r *Relay) Check(ctx context.Context) {
 			}
 			return
 		}
+		if hasStatus(err, rateLimitStatus) {
+			until := rateResetOf(err)
+			if until.After(r.now()) {
+				r.pausedUntil = until.Add(2 * time.Second)
+				r.log.Warn("tweet relay: X rate limit hit; pausing until window reset (consider raising X_POLL_SECONDS)", "reset", until.Format(time.RFC3339), "err", err)
+				return
+			}
+		}
 		r.log.Warn("tweet relay: check failed, will try again", "err", err, "failures", r.failures, "in", r.set.Every)
 		if r.failures >= alertAfterFailures && !r.alerted {
 			r.alerted = true
@@ -279,6 +290,10 @@ func (r *Relay) round(ctx context.Context) error {
 	page, err := r.posts(ctx, st.UserID, st.LastPostID)
 	if err != nil {
 		return err // nothing came back, so nothing was billed
+	}
+	if !r.rateLogged && page.Rate.Limit > 0 {
+		r.rateLogged = true
+		r.log.Info("tweet relay: X rate limit window", "limit_per_15m", page.Rate.Limit, "remaining", page.Rate.Remaining, "every", r.set.Every)
 	}
 	st.Reads += page.Billed
 	if err := r.save(st); err != nil {
@@ -379,6 +394,14 @@ func (r *Relay) profileDue(st State) bool {
 func hasStatus(err error, status int) bool {
 	var s interface{ Status() int }
 	return errors.As(err, &s) && s.Status() == status
+}
+
+func rateResetOf(err error) time.Time {
+	var r interface{ RateReset() time.Time }
+	if errors.As(err, &r) {
+		return r.RateReset()
+	}
+	return time.Time{}
 }
 
 func (r *Relay) save(st State) error {

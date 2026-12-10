@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -136,11 +137,20 @@ func (m Media) VideoURL(maxBytes int64) string {
 	return ""
 }
 
+// RateLimit holds the x-rate-limit-* response headers reported by X, when present.
+type RateLimit struct {
+	Limit     int
+	Remaining int
+	Reset     time.Time
+}
+
 // Page is what one call returned.
 type Page struct {
 	Posts []Post // oldest first
 	// Billed is how many posts X charged for: the posts returned. (The originals that come along with a repost or a quote were not charged in the first real day of use, and neither were checks that found nothing.)
 	Billed int
+	// Rate is the rate-limit window reported by X on this response, when the headers were present.
+	Rate RateLimit
 }
 
 // Client talks to the API with one app-only bearer token. It is not safe to share between goroutines (it rewords its requests as X complains), so each part of the bot that reads X has its own.
@@ -173,7 +183,7 @@ func (c *Client) User(ctx context.Context, username string) (User, error) {
 	var out struct {
 		Data *rawUser `json:"data"`
 	}
-	if err := c.get(ctx, "users/by/username/"+url.PathEscape(username), q, &out); err != nil {
+	if _, err := c.get(ctx, "users/by/username/"+url.PathEscape(username), q, &out); err != nil {
 		return User{}, err
 	}
 	if out.Data == nil || out.Data.ID == "" {
@@ -228,7 +238,7 @@ func (c *Client) post(ctx context.Context, id string) (Post, error) {
 			Posts  []rawPost `json:"posts"`
 		} `json:"includes"`
 	}
-	if err := c.get(ctx, "tweets/"+url.PathEscape(id), q, &raw); err != nil {
+	if _, err := c.get(ctx, "tweets/"+url.PathEscape(id), q, &raw); err != nil {
 		return Post{}, err
 	}
 	if raw.Data == nil || raw.Data.ID == "" {
@@ -270,10 +280,13 @@ func (c *Client) posts(ctx context.Context, userID, sinceID string) (Page, error
 		q.Set("since_id", sinceID)
 	}
 	var raw response
-	if err := c.get(ctx, "users/"+url.PathEscape(userID)+"/tweets", q, &raw); err != nil {
+	rl, err := c.get(ctx, "users/"+url.PathEscape(userID)+"/tweets", q, &raw)
+	if err != nil {
 		return Page{}, err
 	}
-	return raw.page(), nil
+	page := raw.page()
+	page.Rate = rl
+	return page, nil
 }
 
 // ---- the answer's shape -----------------------------------------------------
@@ -545,32 +558,47 @@ func Newer(a, b string) bool { return idLess(b, a) }
 
 // ---- HTTP -------------------------------------------------------------------
 
-func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
+func parseRateLimit(h http.Header) RateLimit {
+	var rl RateLimit
+	if v, err := strconv.Atoi(h.Get("x-rate-limit-limit")); err == nil && v > 0 {
+		rl.Limit = v
+	}
+	if v, err := strconv.Atoi(h.Get("x-rate-limit-remaining")); err == nil && v >= 0 {
+		rl.Remaining = v
+	}
+	if v, err := strconv.ParseInt(h.Get("x-rate-limit-reset"), 10, 64); err == nil && v > 0 {
+		rl.Reset = time.Unix(v, 0).UTC()
+	}
+	return rl
+}
+
+func (c *Client) get(ctx context.Context, path string, q url.Values, out any) (RateLimit, error) {
 	u := c.baseURL + "/" + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return fmt.Errorf("x %s: %w", path, err)
+		return RateLimit{}, fmt.Errorf("x %s: %w", path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("x %s: %w", path, withoutURL(err))
+		return RateLimit{}, fmt.Errorf("x %s: %w", path, withoutURL(err))
 	}
 	defer resp.Body.Close()
+	rl := parseRateLimit(resp.Header)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return fmt.Errorf("x %s: read response: %w", path, err)
+		return rl, fmt.Errorf("x %s: read response: %w", path, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return newStatusError(path, resp.StatusCode, body)
+		return rl, newStatusError(path, resp.StatusCode, body, rl)
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("x %s: unreadable response: %w", path, err)
+		return rl, fmt.Errorf("x %s: unreadable response: %w", path, err)
 	}
-	return nil
+	return rl, nil
 }
 
 // withoutURL drops the request URL from a network error. The URL itself holds no secret (the token travels in a header), but it is noise in a log.
@@ -586,6 +614,7 @@ type statusError struct {
 	path    string
 	status  int
 	message string
+	rate    RateLimit
 }
 
 func (e *statusError) Error() string {
@@ -602,7 +631,10 @@ func (e *statusError) Error() string {
 // Status is the HTTP status of the answer. Other packages ask for it through a small interface, so they do not need to know this type.
 func (e *statusError) Status() int { return e.status }
 
-func newStatusError(path string, status int, body []byte) error {
+// RateReset returns the X rate-limit reset time reported on this error response, if any.
+func (e *statusError) RateReset() time.Time { return e.rate.Reset }
+
+func newStatusError(path string, status int, body []byte, rl RateLimit) error {
 	var e struct {
 		Title  string `json:"title"`
 		Detail string `json:"detail"`
@@ -622,5 +654,5 @@ func newStatusError(path string, status int, body []byte) error {
 			parts = append(parts, x.Message)
 		}
 	}
-	return &statusError{path: path, status: status, message: strings.Join(parts, ": ")}
+	return &statusError{path: path, status: status, message: strings.Join(parts, ": "), rate: rl}
 }

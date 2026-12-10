@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nadif243/fancord-bot/internal/broadcast"
@@ -20,6 +21,8 @@ import (
 
 const (
 	defaultBaseURL = "https://www.googleapis.com/youtube/v3"
+	defaultRSSBase = "https://www.youtube.com/feeds/videos.xml"
+	defaultWebBase = "https://www.youtube.com"
 
 	// The most videos the API lists per call. A call costs 1 quota unit whether it returns 5 videos or 50, so we always ask for the most.
 	pageSize = 50
@@ -35,17 +38,27 @@ var channelIDPattern = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
 var isoDuration = regexp.MustCompile(`^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$`)
 
 type Client struct {
-	apiKey    string
-	baseURL   string // a field so tests can point it at a fake server
-	http      *http.Client
-	membersOf string // the one channel whose members-only streams are read too (see WithMembers); empty: none
+	apiKey     string
+	baseURL    string // a field so tests can point it at a fake server
+	rssBaseURL string // Atom RSS feed base URL (overridable in tests)
+	webBaseURL string // www.youtube.com base URL for /channel/<id>/live hint (overridable in tests)
+	http       *http.Client
+	membersOf  string // the one channel whose members-only streams are read too (see WithMembers); empty: none
+
+	mu      sync.Mutex
+	caches  map[string]*channelCache
+	rssMeta map[string]*rssHeaderCache
 }
 
 func NewClient(apiKey string) *Client {
 	return &Client{
-		apiKey:  apiKey,
-		baseURL: defaultBaseURL,
-		http:    &http.Client{Timeout: 10 * time.Second},
+		apiKey:     apiKey,
+		baseURL:    defaultBaseURL,
+		rssBaseURL: defaultRSSBase,
+		webBaseURL: defaultWebBase,
+		http:       &http.Client{Timeout: 10 * time.Second},
+		caches:     map[string]*channelCache{},
+		rssMeta:    map[string]*rssHeaderCache{},
 	}
 }
 

@@ -169,6 +169,7 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 	}
 
 	r.add(&discordgo.ApplicationCommand{Name: "ping", Description: msg.PingDescription}, handlePing)
+	r.addHelp()
 
 	// /devstream pretends a stream changed state, so the announcer can be watched in Discord without a real stream. r.handleDevStream is a "method value": a function that remembers which Router it belongs to.
 	r.add(&discordgo.ApplicationCommand{
@@ -434,6 +435,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 	if sc, ok := parseSetComponent(customID); ok {
 		r.onSetComponent(s, i, sc)
+		return
+	}
+	if hp, ok := parseHelpButton(customID); ok {
+		r.onHelpButton(s, i, hp)
 		return
 	}
 	if kind, videoID, ok := game.ParseStreamButton(customID); ok {

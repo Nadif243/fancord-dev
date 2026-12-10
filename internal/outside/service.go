@@ -548,7 +548,7 @@ func (s *Service) Guests(from, to time.Time) []recap.Guest {
 		if at.IsZero() || at.Before(from) || !at.Before(to) {
 			continue
 		}
-		g := recap.Guest{Title: it.Title, Channel: it.ChannelTitle, URL: broadcast.WatchURL(it.VideoID),
+		g := recap.Guest{VideoID: it.VideoID, Title: it.Title, Channel: it.ChannelTitle, URL: broadcast.WatchURL(it.VideoID),
 			Start: it.Start, Partners: slices.Clone(it.Partners)}
 		if g.Start.IsZero() {
 			g.Start = at

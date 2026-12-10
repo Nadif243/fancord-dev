@@ -136,8 +136,32 @@ func (g Gacha) RareChance(pullInCycle int) int {
 
 // Extract is the numbers of stat extraction.
 type Extract struct {
-	// Price is what extracting one Galih's trained stats into an item costs, in coins. It must be much more than anything else in the game costs.
+	// Price is what extracting one Galih's trained stats into an item costs, in coins. It must be at least as much as any other price in the game.
 	Price int `json:"price"`
+}
+
+// NormalStreamReward is the weighted random reward granted per normal stream claim.
+type NormalStreamReward struct {
+	BondMin      int   `json:"bond_min"`      // smallest bond value (e.g. 5); BondWeights[i] is the relative weight for BondMin+i
+	BondWeights  []int `json:"bond_weights"`  // relative weights for each bond value from BondMin upward
+	FragmentsMin int   `json:"fragments_min"` // uniform minimum fragments
+	FragmentsMax int   `json:"fragments_max"` // uniform maximum fragments (inclusive)
+}
+
+// CollabStreamReward is the celebratory reward granted for confirmed special collabs in the weekly recap.
+type CollabStreamReward struct {
+	Groups    []string `json:"groups"`               // partner group/duo names that qualify (e.g. CHAER1Sé, YuuGuRe)
+	Coins     int      `json:"coins"`                // coins granted
+	Tickets   int      `json:"tickets"`              // pull crystals granted
+	Food      string   `json:"food,omitempty"`       // optional food item ID
+	FoodCount int      `json:"food_count,omitempty"` // copies of Food granted
+}
+
+// Stream is the numbers for stream tie-in rewards.
+type Stream struct {
+	ClaimDays int                `json:"claim_days"` // how many days a claim button remains valid
+	Normal    NormalStreamReward `json:"normal"`
+	Collab    CollabStreamReward `json:"collab"`
 }
 
 // Tuning is the whole file.
@@ -156,6 +180,7 @@ type Tuning struct {
 	Shop    Shop           `json:"shop"`
 	Gacha   Gacha          `json:"gacha"`
 	Extract Extract        `json:"extract"`
+	Stream  Stream         `json:"stream"`
 }
 
 // Parse reads and checks the file. It reports every problem it finds, so one run shows everything to fix.
@@ -258,6 +283,7 @@ func (t *Tuning) check() []string {
 	t.checkShop(inRange, add)
 	t.checkGacha(inRange, add)
 	t.checkExtract(inRange, add)
+	t.checkStream(inRange, add)
 	slices.Sort(bad)
 	return bad
 }
@@ -374,6 +400,43 @@ func (t *Tuning) checkExtract(inRange func(string, int, int, int), add func(stri
 	}
 	if t.Extract.Price < extractTimes*dearest {
 		add("extract.price %d is less than the dearest other price (%d): moving trained stats must cost at least as much", t.Extract.Price, dearest)
+	}
+}
+
+func (t *Tuning) checkStream(inRange func(string, int, int, int), add func(string, ...any)) {
+	st := t.Stream
+	inRange("stream.claim_days", st.ClaimDays, 1, 60)
+
+	n := st.Normal
+	inRange("stream.normal.bond_min", n.BondMin, 1, 1000)
+	if len(n.BondWeights) == 0 || len(n.BondWeights) > 50 {
+		add("stream.normal.bond_weights has %d entries; use 1 to 50", len(n.BondWeights))
+	}
+	for i, w := range n.BondWeights {
+		inRange(fmt.Sprintf("stream.normal.bond_weights[%d]", i), w, 1, 10000)
+	}
+	inRange("stream.normal.fragments_min", n.FragmentsMin, 0, 1000)
+	inRange("stream.normal.fragments_max", n.FragmentsMax, 0, 1000)
+	if n.FragmentsMax < n.FragmentsMin {
+		add("stream.normal.fragments_max (%d) is below fragments_min (%d)", n.FragmentsMax, n.FragmentsMin)
+	}
+
+	c := st.Collab
+	inRange("stream.collab.coins", c.Coins, 0, 100000)
+	inRange("stream.collab.tickets", c.Tickets, 0, 100)
+	switch {
+	case c.Food == "" && c.FoodCount != 0:
+		add("stream.collab.food_count is %d but stream.collab.food is empty", c.FoodCount)
+	case c.Food != "":
+		if _, ok := t.Foods[c.Food]; !ok {
+			add("stream.collab.food %q is not listed under foods", c.Food)
+		}
+		inRange("stream.collab.food_count", c.FoodCount, 1, 99)
+	}
+	for _, g := range c.Groups {
+		if strings.TrimSpace(g) == "" {
+			add("stream.collab.groups contains an empty group name")
+		}
 	}
 }
 

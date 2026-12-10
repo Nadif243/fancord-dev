@@ -62,6 +62,11 @@ type GameService interface {
 	// item and shop previews (see preview.go in the game package)
 	ItemPreview(id string) []byte
 	ShopShelf(v game.ShopView) []byte
+
+	// stream tie-in rewards (see streams.go in the game package)
+	StreamInfo() game.StreamRewardInfo
+	ResetStreamReward(kind, videoID, title, url, group string) (game.StreamReward, error)
+	ClaimStreamReward(userID, kind, videoID string) (game.StreamClaimResult, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.

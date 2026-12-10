@@ -37,13 +37,14 @@ var ErrUnknownVariant = errors.New("not a Galih that can be chosen")
 
 // Service is the game.
 type Service struct {
-	cat   *catalog.Catalog
-	tune  *tuning.Tuning
-	saves Saver
-	paint Painter
-	log   *slog.Logger
-	now   func() time.Time
-	pick  func(n int) int // a random number in 0..n-1; a test replaces it
+	cat     *catalog.Catalog
+	tune    *tuning.Tuning
+	saves   Saver
+	paint   Painter
+	log     *slog.Logger
+	now     func() time.Time
+	pick    func(n int) int // a random number in 0..n-1; a test replaces it
+	streams *StreamStore
 
 	stockMu  sync.RWMutex
 	stockDay string
@@ -55,7 +56,16 @@ func New(cat *catalog.Catalog, tune *tuning.Tuning, saves Saver, paint Painter, 
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{cat: cat, tune: tune, saves: saves, paint: paint, log: log, now: now, pick: rand.IntN}
+	st, _ := OpenStreamStore("")
+	return &Service{cat: cat, tune: tune, saves: saves, paint: paint, log: log, now: now, pick: rand.IntN, streams: st}
+}
+
+// WithStreamStore attaches a disk-backed StreamStore so stream reward claim buttons survive bot restarts.
+func (s *Service) WithStreamStore(st *StreamStore) *Service {
+	if st != nil {
+		s.streams = st
+	}
+	return s
 }
 
 // Choice is one Galih a new player can choose.

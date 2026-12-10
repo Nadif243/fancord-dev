@@ -59,6 +59,9 @@ type Announcer struct {
 	// Set for the community's channel (see WithCommunity): its messages name the channel.
 	community string
 
+	// Optional hook invoked when one of her own streams transitions into Live or Ended.
+	onTransition func(Stream)
+
 	mu sync.Mutex // Discord runs each command in its own goroutine; one Update at a time
 }
 
@@ -93,6 +96,21 @@ func (a *Announcer) WithVideoRole(role func() string) *Announcer {
 func (a *Announcer) WithCommunity(name string) *Announcer {
 	a.community = name
 	return a
+}
+
+// WithOnTransition registers a callback fired whenever one of her own streams (not a community channel, guest collab, or upload) transitions into Live or Ended.
+func (a *Announcer) WithOnTransition(fn func(Stream)) *Announcer {
+	a.onTransition = fn
+	return a
+}
+
+func (a *Announcer) notifyTransition(s Stream) {
+	if a.onTransition == nil || a.community != "" || s.Channel != "" || s.IsUpload() {
+		return
+	}
+	if s.State == Live || s.State == Ended {
+		a.onTransition(s)
+	}
 }
 
 // Knows reports whether this stream already has an announcement.
@@ -138,7 +156,11 @@ func (a *Announcer) post(s Stream, text string) error {
 	if err := a.remember(s.VideoID, s.State, ch, id, text); err != nil {
 		return err
 	}
-	return a.ping(s, ch)
+	err = a.ping(s, ch)
+	if s.State == Live {
+		a.notifyTransition(s)
+	}
+	return err
 }
 
 // edit brings the message of a stream that is already announced up to date.
@@ -162,10 +184,14 @@ func (a *Announcer) edit(s Stream, prev Announced, text string) error {
 	if err := a.remember(s.VideoID, s.State, ch, id, text); err != nil {
 		return err
 	}
+	var pingErr error
 	if s.State != prev.State && s.State != Ended {
-		return a.ping(s, ch)
+		pingErr = a.ping(s, ch)
 	}
-	return nil
+	if s.State != prev.State && (s.State == Live || s.State == Ended) {
+		a.notifyTransition(s)
+	}
+	return pingErr
 }
 
 // upload announces an ordinary upload once. It is never edited afterwards, and one that is already announced is left alone.

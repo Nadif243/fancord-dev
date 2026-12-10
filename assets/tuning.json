@@ -55,5 +55,22 @@
     "craft_cost": 10
   },
 
-  "extract": { "price": 4000 }
+  "extract": { "price": 4000 },
+
+  "stream": {
+    "claim_days": 3,
+    "normal": {
+      "bond_min": 5,
+      "bond_weights": [20, 20, 20, 20, 12, 8],
+      "fragments_min": 1,
+      "fragments_max": 5
+    },
+    "collab": {
+      "groups": ["CHAER1Sé", "YuuGuRe"],
+      "coins": 150,
+      "tickets": 1,
+      "food": "food_dango",
+      "food_count": 2
+    }
+  }
 }

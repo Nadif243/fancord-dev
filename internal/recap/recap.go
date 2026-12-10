@@ -71,10 +71,57 @@ type Matcher interface {
 
 // Guest is a collab on somebody else's channel that took place in the week.
 type Guest struct {
+	VideoID             string
 	Title, Channel, URL string
 	Start               time.Time
 	Duration            time.Duration // 0 when unknown
 	Partners            []string      // partners.csv names, one each
+}
+
+// SpecialCollab is one confirmed stream in a weekly recap with its summary group/duo labels (used by the Galih game to award collab celebration bonuses).
+type SpecialCollab struct {
+	VideoID string
+	Title   string
+	URL     string
+	Groups  []string
+}
+
+// CollabsIn extracts every stream (own and guest) with its matched group/duo summary labels in chronological order.
+func CollabsIn(entries []history.Entry, guests []Guest, partners Matcher) []SpecialCollab {
+	if partners == nil {
+		return nil
+	}
+	type item struct {
+		start time.Time
+		c     SpecialCollab
+	}
+	var all []item
+	for _, e := range entries {
+		st, _ := streamOf(e, partners)
+		labels := append(slices.Clone(st.With), st.Duos...)
+		if len(labels) > 0 && e.VideoID != "" {
+			all = append(all, item{
+				start: e.StartedAt(),
+				c:     SpecialCollab{VideoID: e.VideoID, Title: e.Title, URL: st.URL, Groups: labels},
+			})
+		}
+	}
+	for _, g := range guests {
+		with, duos := partners.SummaryFor(g.Title, g.Partners)
+		labels := append(with, duos...)
+		if len(labels) > 0 && g.VideoID != "" {
+			all = append(all, item{
+				start: g.Start,
+				c:     SpecialCollab{VideoID: g.VideoID, Title: g.Title, URL: g.URL, Groups: labels},
+			})
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].start.Before(all[j].start) })
+	out := make([]SpecialCollab, len(all))
+	for i, it := range all {
+		out[i] = it.c
+	}
+	return out
 }
 
 // Guests lists the confirmed collabs on other channels that ended in [from, to). *outside.Service satisfies it.

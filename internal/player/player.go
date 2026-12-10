@@ -119,10 +119,11 @@ type Today struct {
 	Bought map[string]int `json:"bought,omitempty"`
 }
 
-// Claims are the last day or week each reward was taken, so a button pressed twice pays once.
+// Claims are the last day or week each reward was taken, plus claimed stream reward keys ("normal:<videoID>" / "collab:<videoID>"), so a button pressed twice pays once.
 type Claims struct {
-	Daily  string `json:"daily,omitempty"`
-	Weekly string `json:"weekly,omitempty"`
+	Daily   string   `json:"daily,omitempty"`
+	Weekly  string   `json:"weekly,omitempty"`
+	Streams []string `json:"streams,omitempty"`
 }
 
 // Player is everything the game knows about one person.
@@ -373,6 +374,9 @@ func (p Player) Clone() Player {
 	c.Inventory = cloneMap(p.Inventory)
 	c.Achievements = cloneMap(p.Achievements)
 	c.Pity = cloneMap(p.Pity)
+	if p.Claims.Streams != nil {
+		c.Claims.Streams = append([]string{}, p.Claims.Streams...)
+	}
 	if p.Today.Bought != nil {
 		c.Today.Bought = cloneMap(p.Today.Bought)
 	}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -178,7 +179,62 @@ func run(log *slog.Logger) error {
 		gameNow, staffClock = clock.Now, clock
 		log.Warn("GAME_DEV_CLOCK is on: /devclock can move the game's time for every player; use it only on the test bot")
 	}
-	galih := game.New(art.Catalog, art.Tuning, saveStore, studio, log, gameNow)
+	streamStore, err := game.OpenStreamStore(filepath.Join(cfg.GameDir, "streams.json"))
+	if err != nil {
+		return err
+	}
+	galih := game.New(art.Catalog, art.Tuning, saveStore, studio, log, gameNow).WithStreamStore(streamStore)
+
+	// Wire real YouTube stream transitions (live / ended) and weekly recap special collabs into #game with no pings.
+	announcer.WithOnTransition(func(st broadcast.Stream) {
+		ch := live.Get(settings.Game)
+		if ch == "" {
+			return
+		}
+		url := broadcast.WatchURL(st.VideoID)
+		switch st.State {
+		case broadcast.Live:
+			if err := discord.PostStreamLive(s, ch, st.Title, url); err != nil {
+				log.Warn("could not post live notice in game channel", "video", st.VideoID, "err", err)
+			}
+		case broadcast.Ended:
+			_, created, err := galih.RegisterStreamReward(game.StreamKindNormal, st.VideoID, st.Title, url, "")
+			if err != nil {
+				log.Warn("could not save stream reward", "video", st.VideoID, "err", err)
+			}
+			if !created {
+				return
+			}
+			if err := discord.PostStreamEnded(s, ch, st.VideoID, st.Title, url, galih.StreamInfo()); err != nil {
+				log.Warn("could not post ended stream reward in game channel", "video", st.VideoID, "err", err)
+			}
+		}
+	})
+	if yf != nil && yf.recap != nil {
+		yf.recap.WithOnCollabs(func(collabs []recap.SpecialCollab) {
+			ch := live.Get(settings.Game)
+			if ch == "" {
+				return
+			}
+			info := galih.StreamInfo()
+			for _, c := range collabs {
+				group := galih.MatchesCollabGroup(c.Groups)
+				if group == "" {
+					continue
+				}
+				_, created, err := galih.RegisterStreamReward(game.StreamKindCollab, c.VideoID, c.Title, c.URL, group)
+				if err != nil {
+					log.Warn("could not save collab reward", "video", c.VideoID, "group", group, "err", err)
+				}
+				if !created {
+					continue
+				}
+				if err := discord.PostRecapCollab(s, ch, c.VideoID, group, c.Title, c.URL, info); err != nil {
+					log.Warn("could not post collab reward in game channel", "video", c.VideoID, "group", group, "err", err)
+				}
+			}
+		})
+	}
 
 	// Reading what people type needs the Message Content intent, which must also be switched on in the Developer Portal (Bot -> Privileged Gateway Intents).
 	// Asking for it without that switch makes Discord refuse the connection, so it is asked for only when a fan channel is set at start. A channel set later by /setup then needs one restart.

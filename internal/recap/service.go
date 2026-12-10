@@ -66,9 +66,10 @@ type Service struct {
 	partners Matcher       // nil: no collab line
 	ops      func() string // where the "unknown handles" note goes; nil: no note
 
-	remindTo func() string  // where the Saturday reminder goes; nil: no reminder
-	remarker ReminderMarker // remembers the last reminder handled
-	guests   Guests         // collabs on other channels; nil: the recap has none
+	remindTo  func() string         // where the Saturday reminder goes; nil: no reminder
+	remarker  ReminderMarker        // remembers the last reminder handled
+	guests    Guests                // collabs on other channels; nil: the recap has none
+	onCollabs func([]SpecialCollab) // called after a real weekly recap posts, with all streams that matched groups/duos
 
 	waiting bool // already said in the log that the recap waits for a live stream
 }
@@ -88,6 +89,12 @@ func (s *Service) WithPartners(m Matcher, ops func() string) *Service {
 // WithGuests adds the week's confirmed collabs on other channels to the recap.
 func (s *Service) WithGuests(g Guests) *Service {
 	s.guests = g
+	return s
+}
+
+// WithOnCollabs registers a callback fired right after a weekly recap posts, carrying the week's streams and their matched group/duo names.
+func (s *Service) WithOnCollabs(fn func([]SpecialCollab)) *Service {
+	s.onCollabs = fn
 	return s
 }
 
@@ -157,13 +164,16 @@ func (s *Service) tickRecap() {
 		return
 	}
 
-	texts, note := s.render(due)
+	texts, note, collabs := s.render(due)
 	if err := s.post(s.channel(), texts, func() { s.remember(due); s.rememberPosted(now) }); err != nil {
 		s.log.Error("could not post the weekly recap; will try again", "err", err)
 		return
 	}
 	s.waiting = false
 	s.sendNote(where(s.ops), note)
+	if s.onCollabs != nil && len(collabs) > 0 {
+		s.onCollabs(collabs)
+	}
 }
 
 // week is what a recap for [from, to) counts. A stream that started before the window and ended after the previous recap went out was left out of that one, so it is counted here. When the previous recap's posting time is not known, it is taken to be just after its due time.
@@ -177,8 +187,9 @@ func (s *Service) week(from, to time.Time) []history.Entry {
 	return s.src.Week(from, to, carry)
 }
 
-// render builds the messages for the window ending at due, and the ops note about unknown handles ("" when there is nothing to say).
-func (s *Service) render(due time.Time) (texts []string, note string) {
+// render builds the messages for the window ending at due, the ops note about unknown handles ("" when there is nothing to say),
+// and the list of streams with confirmed collab group/duo labels.
+func (s *Service) render(due time.Time) (texts []string, note string, collabs []SpecialCollab) {
 	from := due.Add(-window)
 	entries := s.week(from, due)
 	var guests []Guest
@@ -189,7 +200,8 @@ func (s *Service) render(due time.Time) (texts []string, note string) {
 	if unknown := UnknownHandles(entries, s.partners); len(unknown) > 0 {
 		note = msg.RecapUnknownHandles(unknown)
 	}
-	return texts, note
+	collabs = CollabsIn(entries, guests, s.partners)
+	return texts, note, collabs
 }
 
 // sendNote posts the ops note. It is a courtesy: a failure is only logged.
@@ -297,7 +309,7 @@ func (s *Service) Preview(channelID string, weeksAgo int) error {
 		return errors.New("weeksAgo cannot be negative")
 	}
 	due := NextDue(s.now()).AddDate(0, 0, -7*weeksAgo)
-	texts, note := s.render(due)
+	texts, note, _ := s.render(due)
 	if err := s.post(channelID, texts, nil); err != nil {
 		return err
 	}

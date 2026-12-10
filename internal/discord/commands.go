@@ -181,6 +181,7 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 				{Name: "upcoming", Value: "upcoming"},
 				{Name: "live", Value: "live"},
 				{Name: "ended", Value: "ended"},
+				{Name: "collab", Value: "collab"},
 			},
 		}},
 	}, r.handleDevStream)
@@ -422,6 +423,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 	if ob, ok := game.ParseOfferButton(customID); ok {
 		r.onOfferButton(s, i, ob)
+		return
+	}
+	if kind, videoID, ok := game.ParseStreamButton(customID); ok {
+		r.onStreamButton(s, i, kind, videoID)
 		return
 	}
 	if key, choice, ok := which.ParseCustomID(customID); ok {
@@ -678,6 +683,28 @@ func (r *Router) handleDevStream(s *discordgo.Session, i *discordgo.InteractionC
 	}
 
 	state := i.ApplicationCommandData().Options[0].StringValue()
+	if state == "collab" {
+		if r.deps.Game == nil || r.gameChannel() == "" {
+			return reply(s, i, msg.GalihNoChannel)
+		}
+		info := r.deps.Game.StreamInfo()
+		group := "CHAER1Sé"
+		if len(info.CollabGroups) > 0 {
+			group = info.CollabGroups[0]
+		}
+		vid := fmt.Sprintf("DEVCOLLAB%d", time.Now().Unix())
+		title := fmt.Sprintf("Collab %s percobaan (dev)", group)
+		if _, err := r.deps.Game.ResetStreamReward(game.StreamKindCollab, vid, title, "", group); err != nil {
+			_ = reply(s, i, msg.CommandFailed)
+			return fmt.Errorf("register dev collab reward: %w", err)
+		}
+		if err := PostRecapCollab(s, r.gameChannel(), vid, group, title, "", info); err != nil {
+			_ = reply(s, i, msg.CommandFailed)
+			return fmt.Errorf("post dev collab reward: %w", err)
+		}
+		return reply(s, i, msg.DevStreamCollabNotice)
+	}
+
 	st := broadcast.Stream{
 		VideoID: "DEVSTREAM01", // not a real video, so Discord shows no preview
 		Title:   "Stream percobaan (dev)",
@@ -697,6 +724,21 @@ func (r *Router) handleDevStream(s *discordgo.Session, i *discordgo.InteractionC
 	if err := r.deps.DevAnnouncer.Update(st); err != nil {
 		_ = reply(s, i, msg.CommandFailed)
 		return fmt.Errorf("announce dev stream: %w", err)
+	}
+	if r.deps.Game != nil && r.gameChannel() != "" {
+		switch st.State {
+		case broadcast.Live:
+			if err := PostStreamLive(s, r.gameChannel(), st.Title, ""); err != nil {
+				r.log.Warn("could not post dev live notice in game channel", "err", err)
+			}
+		case broadcast.Ended:
+			vid := fmt.Sprintf("DEVSTREAM%d", time.Now().Unix())
+			if _, err := r.deps.Game.ResetStreamReward(game.StreamKindNormal, vid, st.Title, "", ""); err != nil {
+				r.log.Warn("could not register dev stream reward", "err", err)
+			} else if err := PostStreamEnded(s, r.gameChannel(), vid, st.Title, "", r.deps.Game.StreamInfo()); err != nil {
+				r.log.Warn("could not post dev ended notice in game channel", "err", err)
+			}
+		}
 	}
 	return reply(s, i, msg.DevStreamSet(state))
 }

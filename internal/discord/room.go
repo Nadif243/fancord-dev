@@ -87,6 +87,7 @@ func (r *Router) addRoom() {
 			sub("wall", msg.RoomWallDescription, style, roomNumber()),
 			sub("sets", msg.RoomSetsDescription),
 			sub("applyset", msg.RoomApplySetDescription, setOpt, roomNumber()),
+			sub("inventory", msg.RoomInventoryDescription),
 		},
 	}, r.handleRoom)
 	r.suggest["room"] = r.roomChoices
@@ -190,6 +191,8 @@ func (r *Router) handleRoom(s *discordgo.Session, i *discordgo.InteractionCreate
 		return r.handleRoomSets(s, i, user)
 	case "applyset":
 		return r.handleRoomApplySet(s, i, user, room, optValue(args, "set"))
+	case "inventory":
+		return r.handleRoomInventory(s, i, user)
 	}
 	return replyPrivate(s, i, msg.CommandFailed)
 }

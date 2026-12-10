@@ -80,6 +80,9 @@ type GameService interface {
 	ClaimAllSets(userID string) (game.AchievementClaimResult, error)
 	ApplySet(userID, setID string, roomIdx int) (game.ApplySetResult, error)
 
+	// housing inventory (see inventory.go in the game package)
+	Inventory(userID string) (game.InventoryView, error)
+
 	// admin tools (see admin.go in the game package)
 	Inspect(userID string) (game.InspectView, error)
 	AdminItems() []game.Choice

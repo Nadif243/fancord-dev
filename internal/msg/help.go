@@ -86,8 +86,9 @@ func HelpRoomSections() []HelpPageSection {
 			},
 		},
 		{
-			Heading: "Set Item",
+			Heading: "Set Item & Inventori",
 			Lines: []string{
+				"`/room inventory` — Lihat semua koleksi furnitur, hiasan dinding, lantai, dan dinding beserta pratinjaunya",
 				"`/room sets` — Lihat progres koleksi set item dan klaim hadiah set",
 				"`/room applyset` — Terapkan satu set lengkap langsung ke kamar",
 			},

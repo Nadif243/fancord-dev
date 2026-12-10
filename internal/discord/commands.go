@@ -437,6 +437,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 		r.onSetComponent(s, i, sc)
 		return
 	}
+	if ic, ok := parseInvComponent(customID); ok {
+		r.onInvComponent(s, i, ic)
+		return
+	}
 	if hp, ok := parseHelpButton(customID); ok {
 		r.onHelpButton(s, i, hp)
 		return

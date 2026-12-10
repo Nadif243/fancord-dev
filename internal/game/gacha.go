@@ -83,6 +83,7 @@ type GachaView struct {
 	Offer              string // the display name of a Galih waiting for a decision ("" when none)
 	Pool               []PoolEntry
 	Settled            []TrainDone
+	Unlocked           []AchievementUnlocked
 }
 
 // hasGalih says whether a variant is in the player's team.
@@ -133,14 +134,14 @@ func (s *Service) gachaOf(p *player.Player) GachaView {
 // Gacha shows the gacha: what a pull costs, the chances, the comfort rule, what the player has, and what can be pulled.
 func (s *Service) Gacha(userID string) (GachaView, error) {
 	var view GachaView
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		view = s.gachaOf(p)
 		return false, nil
 	})
 	if err != nil {
 		return GachaView{}, err
 	}
-	view.Settled = settled
+	view.Settled, view.Unlocked = settled, unlocked
 	return view, nil
 }
 
@@ -162,6 +163,7 @@ type PullResult struct {
 	UntilRare int  // pulls until the next rare is certain
 	Pulls     int  // pulls so far, this one included
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 }
 
 // Pull makes one pull. pay says how to pay (PayAuto, PayCoins or PayTicket). The payment, the item, the pity counter and the achievements are saved together or not at all.
@@ -184,7 +186,7 @@ func (s *Service) Pull(userID, pay string) (PullResult, error) {
 	}
 	g := s.tune.Gacha
 	var res PullResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if p.Offer != "" {
 			return false, ErrOfferPending
 		}
@@ -291,7 +293,7 @@ func (s *Service) Pull(userID, pay string) (PullResult, error) {
 	if err != nil {
 		return PullResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }
 
@@ -302,6 +304,7 @@ type CraftResult struct {
 	Fragments int // fragments left
 	Tickets   int // tickets now
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 }
 
 // Craft turns fragments into pull tickets, CraftCost fragments for each.
@@ -310,7 +313,7 @@ func (s *Service) Craft(userID string, count int) (CraftResult, error) {
 		return CraftResult{}, fmt.Errorf("%w: cannot craft %d", ErrBadInput, count)
 	}
 	var res CraftResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		cost := s.tune.Gacha.CraftCost * count
 		if p.Fragments < cost {
 			return false, ErrNotEnoughFragments
@@ -323,6 +326,6 @@ func (s *Service) Craft(userID string, count int) (CraftResult, error) {
 	if err != nil {
 		return CraftResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }

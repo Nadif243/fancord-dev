@@ -190,6 +190,7 @@ func (r *Router) shopOverviewEmbed(i *discordgo.InteractionCreate, v game.ShopVi
 		Fields:      fields,
 		Footer:      &discordgo.MessageEmbedFooter{Text: msg.ShopViewFooter},
 	}
+	appendUnlockedField(embed, v.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil {
 		if f, ok := attachImage(embed, "shop.png", r.deps.Game.ShopShelf(v)); ok {
@@ -201,7 +202,7 @@ func (r *Router) shopOverviewEmbed(i *discordgo.InteractionCreate, v game.ShopVi
 
 // shopItemEmbed builds the close-up detail embed for one item selected from the shop dropdown, with its crisp preview card.
 // notice is an optional confirmation banner shown after buying via a button.
-func (r *Router) shopItemEmbed(i *discordgo.InteractionCreate, v game.ShopView, e game.ShopEntry, notice string, settled []game.TrainDone) (*discordgo.MessageEmbed, []embedFile) {
+func (r *Router) shopItemEmbed(i *discordgo.InteractionCreate, v game.ShopView, e game.ShopEntry, notice string, settled []game.TrainDone, unlocked []game.AchievementUnlocked) (*discordgo.MessageEmbed, []embedFile) {
 	isStyle := e.Kind == catalog.Floor || e.Kind == catalog.Wall
 	title := e.Name
 	color := colorShop
@@ -226,6 +227,7 @@ func (r *Router) shopItemEmbed(i *discordgo.InteractionCreate, v game.ShopView, 
 	if s := msg.RoomSettled(collectedText(settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, unlocked)
 	var files []embedFile
 	if r.deps.Game != nil {
 		if f, ok := attachImage(embed, "item.png", r.deps.Game.ItemPreview(e.ID)); ok {
@@ -249,6 +251,7 @@ func (r *Router) shopBoughtEmbed(i *discordgo.InteractionCreate, res game.BuyRes
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil {
 		if f, ok := attachThumb(embed, "item.png", r.deps.Game.ItemPreview(res.Item)); ok {
@@ -268,6 +271,7 @@ func shopRoomEmbed(i *discordgo.InteractionCreate, res game.UnlockResult) (*disc
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
 		files = append(files, f)
@@ -474,7 +478,7 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 			_ = shopFailure(s, i, user, "pick", game.ErrNotForSale)
 			return
 		}
-		embed, files := r.shopItemEmbed(i, v, entry, "", v.Settled)
+		embed, files := r.shopItemEmbed(i, v, entry, "", v.Settled, v.Unlocked)
 		if err := updateEmbed(s, i, embed, files, shopItemComponents(user, v, entry)); err != nil {
 			log.Error("could not update shop item", "err", err)
 		}
@@ -497,7 +501,8 @@ func (r *Router) onShopComponent(s *discordgo.Session, i *discordgo.InteractionC
 		}
 		notice := msg.ShopBought(res.Name, res.Count, res.Spent, res.Coins, res.Left, nil)
 		if entry, found := findShopEntry(v, sc.Item); found {
-			embed, files := r.shopItemEmbed(i, v, entry, notice, res.Settled)
+			allUnlocked := append(res.Unlocked, v.Unlocked...)
+			embed, files := r.shopItemEmbed(i, v, entry, notice, res.Settled, allUnlocked)
 			if err := updateEmbed(s, i, embed, files, shopItemComponents(user, v, entry)); err != nil {
 				log.Error("could not update shop after buy", "err", err)
 			}

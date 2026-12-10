@@ -175,6 +175,7 @@ func (r *Router) streamClaimEmbed(i *discordgo.InteractionCreate, res game.Strea
 			Color:       colorRare,
 			Fields:      fields,
 		}
+		appendUnlockedField(embed, res.Unlocked)
 		if r.deps.Game != nil {
 			if f, ok := attachThumb(embed, "token.png", r.deps.Game.ItemPreview(catalog.PullToken)); ok {
 				files = append(files, f)
@@ -204,6 +205,7 @@ func (r *Router) streamClaimEmbed(i *discordgo.InteractionCreate, res game.Strea
 		Color:       colorGalih,
 		Fields:      fields,
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	if r.deps.Game != nil && len(res.Galih) > 0 {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Galih[0].Variant)); ok {
 			files = append(files, f)

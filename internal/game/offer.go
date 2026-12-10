@@ -59,6 +59,7 @@ type OfferView struct {
 	Fragments int // what turning it into fragments gives
 	Price     int // what extracting a Galih's trained points costs
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 }
 
 // fragmentsFor is how many fragments an item of a rarity turns into.
@@ -73,7 +74,7 @@ func (s *Service) fragmentsFor(id string) (int, catalog.Rarity) {
 // Offer shows the Galih that waits for a decision.
 func (s *Service) Offer(userID string) (OfferView, error) {
 	var v OfferView
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if p.Offer == "" {
 			return false, ErrNoOffer
 		}
@@ -90,7 +91,7 @@ func (s *Service) Offer(userID string) (OfferView, error) {
 	if err != nil {
 		return OfferView{}, err
 	}
-	v.Settled = settled
+	v.Settled, v.Unlocked = settled, unlocked
 	return v, nil
 }
 
@@ -105,13 +106,14 @@ type SwapResult struct {
 	Lost         OfferSlot // what the swapped-out Galih had
 	Price        int       // what extracting its trained points would have cost
 	Settled      []TrainDone
+	Unlocked     []AchievementUnlocked
 }
 
 // Swap puts the waiting Galih into a team slot (counts from 0) in place of the Galih there, which is gone for good with its trained points,
 // its bond and any training under way. When that Galih has any of these, the swap is only done with confirm; without it the answer says what would be lost.
 func (s *Service) Swap(userID string, slot int, confirm bool) (SwapResult, error) {
 	var res SwapResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if p.Offer == "" {
 			return false, ErrNoOffer
 		}
@@ -140,7 +142,7 @@ func (s *Service) Swap(userID string, slot int, confirm bool) (SwapResult, error
 	if err != nil {
 		return SwapResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }
 
@@ -151,12 +153,13 @@ type ScrapResult struct {
 	Fragments int // fragments it gave
 	Total     int // fragments the player has now
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 }
 
 // Scrap turns the waiting Galih into fragments, the same number a duplicate of its rarity gives.
 func (s *Service) Scrap(userID string) (ScrapResult, error) {
 	var res ScrapResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if p.Offer == "" {
 			return false, ErrNoOffer
 		}
@@ -170,7 +173,7 @@ func (s *Service) Scrap(userID string) (ScrapResult, error) {
 	if err != nil {
 		return ScrapResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }
 
@@ -186,13 +189,14 @@ type ExtractResult struct {
 	Index        int // the new item's number (from 1) among the player's extracted-stat items
 	Coins        int // coins left
 	Settled      []TrainDone
+	Unlocked     []AchievementUnlocked
 }
 
 // Extract takes all the trained points out of one Galih (slot counts from 0) into an item that costs Price coins, and sets the Galih's trained points back to zero.
 // Its bond stays. The item can be used on any Galih with Apply. Without confirm nothing is done and the answer says what it would take and cost.
 func (s *Service) Extract(userID string, slot int, confirm bool) (ExtractResult, error) {
 	var res ExtractResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if slot < 0 || slot >= len(p.Galih) {
 			return false, slotError(slot, len(p.Galih))
 		}
@@ -221,29 +225,30 @@ func (s *Service) Extract(userID string, slot int, confirm bool) (ExtractResult,
 	if err != nil {
 		return ExtractResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }
 
 // ApplyResult is the answer to Apply.
 type ApplyResult struct {
-	Item    int    // the item's number (from 1)
-	Slot    int    // counts from 0
-	Variant string // catalog ID of the target Galih
-	Name    string
-	Moved   catalog.Stats // what went into the Galih
-	Left    catalog.Stats // what stays in the item (zero when the item is used up)
-	UsedUp  bool
-	Trained catalog.Stats // the Galih's trained points now
-	Cap     int           // the most trained points one stat may have at its bond level
-	Settled []TrainDone
+	Item     int    // the item's number (from 1)
+	Slot     int    // counts from 0
+	Variant  string // catalog ID of the target Galih
+	Name     string
+	Moved    catalog.Stats // what went into the Galih
+	Left     catalog.Stats // what stays in the item (zero when the item is used up)
+	UsedUp   bool
+	Trained  catalog.Stats // the Galih's trained points now
+	Cap      int           // the most trained points one stat may have at its bond level
+	Settled  []TrainDone
+	Unlocked []AchievementUnlocked
 }
 
 // Apply puts the points of an extracted-stat item (item counts from 1) into a Galih (slot counts from 0), stat by stat, without passing the Galih's cap.
 // What does not fit stays in the item, which is thrown away only when it is empty.
 func (s *Service) Apply(userID string, item, slot int) (ApplyResult, error) {
 	var res ApplyResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if item < 1 || item > len(p.Extracts) {
 			return false, fmt.Errorf("%w: item %d (the player has %d)", ErrNoSuchExtract, item, len(p.Extracts))
 		}
@@ -277,7 +282,7 @@ func (s *Service) Apply(userID string, item, slot int) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }
 

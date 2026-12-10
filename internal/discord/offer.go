@@ -130,6 +130,7 @@ func (r *Router) offerViewEmbed(i *discordgo.InteractionCreate, v game.OfferView
 	if s := msg.RoomSettled(collectedText(v.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, v.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && v.Variant != "" {
 		if f, ok := attachImage(embed, "galih.png", r.deps.Game.ItemPreview(v.Variant)); ok {
@@ -152,6 +153,7 @@ func (r *Router) swapAskEmbed(i *discordgo.InteractionCreate, res game.SwapResul
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Variant != "" {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {
@@ -170,6 +172,7 @@ func (r *Router) swapDoneEmbed(i *discordgo.InteractionCreate, res game.SwapResu
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Variant != "" {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {
@@ -192,6 +195,7 @@ func (r *Router) scrapDoneEmbed(i *discordgo.InteractionCreate, res game.ScrapRe
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Variant != "" {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {
@@ -215,6 +219,7 @@ func (r *Router) extractAskEmbed(i *discordgo.InteractionCreate, res game.Extrac
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Variant != "" {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {
@@ -238,6 +243,7 @@ func (r *Router) extractDoneEmbed(i *discordgo.InteractionCreate, res game.Extra
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Variant != "" {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {
@@ -262,6 +268,7 @@ func (r *Router) applyDoneEmbed(i *discordgo.InteractionCreate, res game.ApplyRe
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Variant != "" {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Variant)); ok {

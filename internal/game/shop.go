@@ -53,6 +53,7 @@ type ShopView struct {
 	Always   []ShopEntry // what is for sale every day (food)
 	Room     ShopRoom
 	Settled  []TrainDone
+	Unlocked []AchievementUnlocked
 }
 
 // dayHash orders the shop's pool for one day. It depends only on the day and the item's ID, so every player sees the same stock and nothing has to be saved.
@@ -167,14 +168,14 @@ func (s *Service) shopOf(p *player.Player, now time.Time) ShopView {
 // Shop shows what is for sale today. Opening it also collects any heavy training that has finished, like every command of the game.
 func (s *Service) Shop(userID string) (ShopView, error) {
 	var view ShopView
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		view = s.shopOf(p, now)
 		return false, nil
 	})
 	if err != nil {
 		return ShopView{}, err
 	}
-	view.Settled = settled
+	view.Settled, view.Unlocked = settled, unlocked
 	return view, nil
 }
 
@@ -199,13 +200,14 @@ func (s *Service) ForSale(userID string) ([]ShopEntry, error) {
 
 // BuyResult is the answer to Buy.
 type BuyResult struct {
-	Item    string
-	Name    string
-	Count   int
-	Spent   int
-	Coins   int // coins left
-	Left    int // copies the player may still buy today (-1: no limit)
-	Settled []TrainDone
+	Item     string
+	Name     string
+	Count    int
+	Spent    int
+	Coins    int // coins left
+	Left     int // copies the player may still buy today (-1: no limit)
+	Settled  []TrainDone
+	Unlocked []AchievementUnlocked
 }
 
 // Buy buys `count` copies of an item that is for sale today. The coins are taken and the copies added in one save, or nothing changes.
@@ -214,7 +216,7 @@ func (s *Service) Buy(userID, item string, count int) (BuyResult, error) {
 		return BuyResult{}, fmt.Errorf("%w: cannot buy %d", ErrBadInput, count)
 	}
 	var res BuyResult
-	settled, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		today := wib.Day(now)
 		resetDay(p, today)
 		var entry ShopEntry
@@ -268,17 +270,18 @@ func (s *Service) Buy(userID, item string, count int) (BuyResult, error) {
 	if err != nil {
 		return BuyResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }
 
 // UnlockResult is the answer to UnlockRoom.
 type UnlockResult struct {
-	Room    int // the number of the new room, from 1
-	Spent   int
-	Coins   int
-	Picture []byte // the new, empty room; nil when it could not be drawn
-	Settled []TrainDone
+	Room     int // the number of the new room, from 1
+	Spent    int
+	Coins    int
+	Picture  []byte // the new, empty room; nil when it could not be drawn
+	Settled  []TrainDone
+	Unlocked []AchievementUnlocked
 }
 
 // UnlockRoom buys the next room. The new room has the starter floor and wall and nothing in it.
@@ -288,7 +291,7 @@ func (s *Service) UnlockRoom(userID string) (UnlockResult, error) {
 		return UnlockResult{}, fmt.Errorf("the catalog has no starter floor or wall") // the catalog check should make this impossible
 	}
 	var res UnlockResult
-	settled, after, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, after, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		have := len(p.Rooms)
 		if have < 1 || have >= player.MaxRooms || have-1 >= len(s.tune.Shop.Rooms) {
 			return false, ErrNoMoreRooms
@@ -305,7 +308,7 @@ func (s *Service) UnlockRoom(userID string) (UnlockResult, error) {
 	if err != nil {
 		return UnlockResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	res.Picture = s.picture(after, res.Room-1)
 	return res, nil
 }

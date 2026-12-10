@@ -33,6 +33,7 @@ type TrainResult struct {
 	Until     time.Time // when a heavy training finishes (HeavyStarted, Busy)
 	Left      int       // instant trainings left today
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 	Player    player.Player
 }
 
@@ -55,6 +56,12 @@ func (s *Service) settle(p *player.Player, now time.Time) []TrainDone {
 			continue
 		}
 		gained := s.addTrained(g, g.Training.Stat, g.Training.Gain)
+		if gained > 0 {
+			if p.Achievements == nil {
+				p.Achievements = map[string]int{}
+			}
+			p.Achievements[AchTrainedTotal] += gained
+		}
 		coins := s.tune.Train.Heavy.Coins
 		p.Coins += coins
 		done = append(done, TrainDone{Slot: i, GalihName: s.nameOf(g.Variant), Stat: g.Training.Stat, Gained: gained, Coins: coins})
@@ -81,7 +88,7 @@ func (s *Service) Train(userID string, slot int, stat string, heavy bool) (Train
 	if _, ok := (catalog.Stats{}).Get(stat); !ok {
 		return TrainResult{}, fmt.Errorf("%w: stat %q (use %v)", ErrBadInput, stat, catalog.StatNames)
 	}
-	settled, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		if slot < 0 || slot >= len(p.Galih) {
 			return false, fmt.Errorf("%w: %w: slot %d (the player has %d)", ErrBadInput, ErrNoSuchGalih, slot+1, len(p.Galih))
 		}
@@ -110,6 +117,12 @@ func (s *Service) Train(userID string, slot int, stat string, heavy bool) (Train
 		}
 		in := s.tune.Train.Instant
 		res.Gained = s.addTrained(g, stat, in.Gain)
+		if res.Gained > 0 {
+			if p.Achievements == nil {
+				p.Achievements = map[string]int{}
+			}
+			p.Achievements[AchTrainedTotal] += res.Gained
+		}
 		res.Value = cur + res.Gained
 		res.Coins = in.Coins
 		p.Coins += in.Coins
@@ -121,6 +134,6 @@ func (s *Service) Train(userID string, slot int, stat string, heavy bool) (Train
 	if err != nil {
 		return TrainResult{}, err
 	}
-	res.Settled, res.Player = settled, p
+	res.Settled, res.Unlocked, res.Player = settled, unlocked, p
 	return res, nil
 }

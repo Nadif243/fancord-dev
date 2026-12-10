@@ -18,6 +18,7 @@ type DailyResult struct {
 	FoodName   string
 	FoodCount  int
 	Settled    []TrainDone
+	Unlocked   []AchievementUnlocked
 	Player     player.Player
 }
 
@@ -29,6 +30,7 @@ type WeeklyResult struct {
 	FoodName  string
 	FoodCount int
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 	Player    player.Player
 }
 
@@ -66,7 +68,7 @@ func StreakNow(s player.Streak, today string, grace int) int {
 // Daily gives the daily reward once per WIB day, however often the button is pressed.
 func (s *Service) Daily(userID string) (DailyResult, error) {
 	var res DailyResult
-	settled, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		today := wib.Day(now)
 		if p.Claims.Daily >= today { // equal: already today; later: the clock was set back, which only the staff clock can do
 			res.Streak = StreakNow(p.Streak, today, s.tune.Streak.GraceDays)
@@ -79,6 +81,9 @@ func (s *Service) Daily(userID string) (DailyResult, error) {
 		d := s.tune.Daily
 		bonus := min(d.StreakBonusMax, d.StreakBonusPerDay*(count-1))
 		p.Streak = player.Streak{Count: count, LastDay: today}
+		if count > p.Achievements[AchMaxStreak] {
+			p.Achievements[AchMaxStreak] = count
+		}
 		p.Claims.Daily = today
 		p.Coins += d.Coins + bonus
 		if d.Food != "" {
@@ -90,14 +95,14 @@ func (s *Service) Daily(userID string) (DailyResult, error) {
 	if err != nil {
 		return DailyResult{}, err
 	}
-	res.Settled, res.Player = settled, p
+	res.Settled, res.Unlocked, res.Player = settled, unlocked, p
 	return res, nil
 }
 
 // Weekly gives the weekly reward once per WIB week (a week starts on Monday at midnight WIB).
 func (s *Service) Weekly(userID string) (WeeklyResult, error) {
 	var res WeeklyResult
-	settled, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		week := wib.Week(now)
 		if p.Claims.Weekly >= week {
 			return false, nil
@@ -114,6 +119,6 @@ func (s *Service) Weekly(userID string) (WeeklyResult, error) {
 	if err != nil {
 		return WeeklyResult{}, err
 	}
-	res.Settled, res.Player = settled, p
+	res.Settled, res.Unlocked, res.Player = settled, unlocked, p
 	return res, nil
 }

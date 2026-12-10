@@ -31,6 +31,7 @@ type CareResult struct {
 	Coins      int
 	Galih      []CareOne
 	Settled    []TrainDone
+	Unlocked   []AchievementUnlocked
 	Player     player.Player
 }
 
@@ -60,7 +61,7 @@ func (s *Service) addBond(b *player.Bond, points int) (levels int) {
 // A day allows a few presses (see tuning care.rounds); the first pays the most.
 func (s *Service) Care(userID string) (CareResult, error) {
 	var res CareResult
-	settled, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
+	settled, unlocked, p, err := s.act(userID, func(p *player.Player, now time.Time) (bool, error) {
 		resetDay(p, wib.Day(now))
 		rounds := s.tune.Care.Rounds
 		if p.Today.Care >= len(rounds) {
@@ -107,6 +108,6 @@ func (s *Service) Care(userID string) (CareResult, error) {
 	if err != nil {
 		return CareResult{}, err
 	}
-	res.Settled, res.Player = settled, p
+	res.Settled, res.Unlocked, res.Player = settled, unlocked, p
 	return res, nil
 }

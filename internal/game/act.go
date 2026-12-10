@@ -27,9 +27,8 @@ var ErrBadInput = errors.New("not something the game understands")
 // act runs one change for one existing player, under their lock, in one save.
 //
 // Before the change itself, any heavy training that has finished is collected: that is how "nothing runs in the background" works. The collected
-// results are handed back so the command can tell the player. If fn fails, nothing is saved at all (including the collecting), and the training is
-// simply collected the next time.
-func (s *Service) act(userID string, fn func(p *player.Player, now time.Time) (changed bool, err error)) (collected []TrainDone, after player.Player, err error) {
+// results and any newly unlocked achievements are handed back so the command can tell the player. If fn fails, nothing is saved at all (including the collecting), and the training is simply collected the next time.
+func (s *Service) act(userID string, fn func(p *player.Player, now time.Time) (changed bool, err error)) (collected []TrainDone, unlocked []AchievementUnlocked, after player.Player, err error) {
 	err = s.saves.Update(userID, func(p *player.Player, exists bool) (bool, error) {
 		if !exists {
 			return false, ErrNotStarted
@@ -40,11 +39,13 @@ func (s *Service) act(userID string, fn func(p *player.Player, now time.Time) (c
 		if err != nil {
 			return false, err
 		}
+		var evalChanged bool
+		unlocked, evalChanged = s.evalAchievements(p)
 		after = p.Clone()
-		return changed || len(collected) > 0, nil
+		return changed || len(collected) > 0 || evalChanged, nil
 	})
 	if err != nil {
-		return nil, player.Player{}, err
+		return nil, nil, player.Player{}, err
 	}
-	return collected, after, nil
+	return collected, unlocked, after, nil
 }

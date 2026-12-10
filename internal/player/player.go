@@ -117,6 +117,8 @@ type Today struct {
 	Train int    `json:"train,omitempty"` // how many instant trainings were done
 	// Bought is how many copies of each rotating shop item were bought today (item ID -> copies), which is what keeps a day's stock limited.
 	Bought map[string]int `json:"bought,omitempty"`
+	// Visited lists the Discord user IDs of other players whose room or house was visited today (WIB), so each friend counts at most once per day.
+	Visited []string `json:"visited,omitempty"`
 }
 
 // Claims are the last day or week each reward was taken, plus claimed stream reward keys ("normal:<videoID>" / "collab:<videoID>"), so a button pressed twice pays once.
@@ -241,6 +243,11 @@ func (p Player) Validate() error {
 	for id, n := range p.Today.Bought {
 		if id == "" || n <= 0 {
 			add("today's purchases have %q x %d", id, n)
+		}
+	}
+	for _, id := range p.Today.Visited {
+		if !ValidUserID(id) {
+			add("today's visits have invalid user_id %q", id)
 		}
 	}
 	if len(p.Extracts) > MaxExtracts {
@@ -379,6 +386,9 @@ func (p Player) Clone() Player {
 	}
 	if p.Today.Bought != nil {
 		c.Today.Bought = cloneMap(p.Today.Bought)
+	}
+	if p.Today.Visited != nil {
+		c.Today.Visited = append([]string{}, p.Today.Visited...)
 	}
 	c.Rooms = make([]Room, len(p.Rooms))
 	for i, r := range p.Rooms {

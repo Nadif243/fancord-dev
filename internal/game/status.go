@@ -38,31 +38,35 @@ type FoodView struct {
 
 // StatusView is everything the status screen shows.
 type StatusView struct {
-	Galih       []GalihView
-	Coins       int
-	Fragments   int
-	Streak      int  // the streak the player has today (0 when it has run out)
-	DailyReady  bool // the daily reward can be claimed now
-	WeeklyReady bool
-	CareLeft    int // presses of "care all" left today
-	TrainLeft   int // instant trainings left today
-	Foods       []FoodView
-	Offer       string          // the display name of a Galih waiting for a decision ("" when none)
-	Extracts    []catalog.Stats // the points left in each extracted-stat item
-	Settled     []TrainDone
+	Galih                 []GalihView
+	Coins                 int
+	Fragments             int
+	Streak                int  // the streak the player has today (0 when it has run out)
+	DailyReady            bool // the daily reward can be claimed now
+	WeeklyReady           bool
+	CareLeft              int // presses of "care all" left today
+	TrainLeft             int // instant trainings left today
+	Foods                 []FoodView
+	Offer                 string          // the display name of a Galih waiting for a decision ("" when none)
+	Extracts              []catalog.Stats // the points left in each extracted-stat item
+	UnclaimedAchievements int             // how many unlocked achievements are ready to claim
+	Settled               []TrainDone
+	Unlocked              []AchievementUnlocked
 }
 
 // Status shows where a player stands. Opening it also collects any heavy training that has finished.
 func (s *Service) Status(userID string) (StatusView, error) {
 	var now time.Time
-	settled, p, err := s.act(userID, func(p *player.Player, t time.Time) (bool, error) {
+	settled, unlocked, p, err := s.act(userID, func(p *player.Player, t time.Time) (bool, error) {
 		now = t
 		return false, nil
 	})
 	if err != nil {
 		return StatusView{}, err
 	}
-	return s.statusOf(p, now, settled), nil
+	v := s.statusOf(p, now, settled)
+	v.Unlocked = unlocked
+	return v, nil
 }
 
 // statusOf builds the view from a record. It changes nothing.
@@ -70,11 +74,12 @@ func (s *Service) statusOf(p player.Player, now time.Time, settled []TrainDone) 
 	today := wib.Day(now)
 	v := StatusView{
 		Coins: p.Coins, Fragments: p.Fragments, Settled: settled,
-		Streak:      StreakNow(p.Streak, today, s.tune.Streak.GraceDays),
-		DailyReady:  p.Claims.Daily < today,
-		WeeklyReady: p.Claims.Weekly < wib.Week(now),
-		CareLeft:    len(s.tune.Care.Rounds),
-		TrainLeft:   s.tune.Train.Instant.PerDay,
+		UnclaimedAchievements: countUnclaimedAchievements(p),
+		Streak:                StreakNow(p.Streak, today, s.tune.Streak.GraceDays),
+		DailyReady:            p.Claims.Daily < today,
+		WeeklyReady:           p.Claims.Weekly < wib.Week(now),
+		CareLeft:              len(s.tune.Care.Rounds),
+		TrainLeft:             s.tune.Train.Instant.PerDay,
 	}
 	if p.Offer != "" {
 		v.Offer = s.nameOf(p.Offer)

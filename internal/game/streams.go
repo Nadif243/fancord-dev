@@ -30,9 +30,9 @@ var (
 )
 
 const (
-	maxClaimedStreams   = 200
-	pruneExpiredAfter   = 14 * 24 * time.Hour
-	streamButtonPrefix  = "stream:"
+	maxClaimedStreams  = 200
+	pruneExpiredAfter  = 14 * 24 * time.Hour
+	streamButtonPrefix = "stream:"
 )
 
 // StreamReward is one claimable stream or weekly-recap collab event stored on disk so buttons keep working across restarts.
@@ -145,10 +145,10 @@ type StreamGalihGain struct {
 
 // StreamClaimResult is the outcome of claiming a normal stream or weekly-recap collab reward.
 type StreamClaimResult struct {
-	Kind      string
-	VideoID   string
-	Title     string
-	Group     string
+	Kind    string
+	VideoID string
+	Title   string
+	Group   string
 	// Normal stream rewards:
 	Bond      int
 	Fragments int
@@ -162,6 +162,7 @@ type StreamClaimResult struct {
 	FoodName  string
 	FoodCount int
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 }
 
 // StreamRewardInfo describes the configured stream reward values for embed previews.
@@ -297,7 +298,7 @@ func (s *Service) ClaimStreamReward(userID, kind, videoID string) (StreamClaimRe
 	}
 
 	var res StreamClaimResult
-	settled, _, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+	settled, unlocked, _, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
 		if slices.Contains(p.Claims.Streams, key) {
 			return false, ErrStreamAlreadyClaimed
 		}
@@ -352,6 +353,6 @@ func (s *Service) ClaimStreamReward(userID, kind, videoID string) (StreamClaimRe
 	if err != nil {
 		return StreamClaimResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	return res, nil
 }

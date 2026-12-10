@@ -67,6 +67,11 @@ type GameService interface {
 	StreamInfo() game.StreamRewardInfo
 	ResetStreamReward(kind, videoID, title, url, group string) (game.StreamReward, error)
 	ClaimStreamReward(userID, kind, videoID string) (game.StreamClaimResult, error)
+
+	// achievements (see achievements.go in the game package)
+	Achievements(userID string) (game.AchievementsView, error)
+	ClaimAchievement(userID, id string) (game.AchievementClaimResult, error)
+	ClaimAllAchievements(userID string) (game.AchievementClaimResult, error)
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.
@@ -136,6 +141,7 @@ func (r *Router) addGame(g GameService) {
 			sub("pickup", msg.GalihPickupDescription,
 				&discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "galih", Description: msg.GalihPickupSlotDescription, Required: true, MinValue: &minSlot, MaxValue: float64(player.MaxGalih)},
 			),
+			sub("achievements", msg.GalihAchievementsDescription),
 		},
 	}, r.handleGalih)
 }
@@ -198,6 +204,8 @@ func (r *Router) handleGalih(s *discordgo.Session, i *discordgo.InteractionCreat
 		return r.handleGalihPlace(s, i, opts[0].Options)
 	case "pickup":
 		return r.handleGalihPickup(s, i, opts[0].Options)
+	case "achievements":
+		return r.handleGalihAchievements(s, i)
 	case "offer", "swap", "scrap", "extract", "apply":
 		return r.handleGalihOffer(s, i, opts[0].Name, opts[0].Options)
 	}
@@ -432,6 +440,7 @@ func (r *Router) galihMainEmbed(i *discordgo.InteractionCreate, res game.MainGal
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
 		files = append(files, f)
@@ -457,6 +466,7 @@ func (r *Router) galihPlaceEmbed(i *discordgo.InteractionCreate, desc string, re
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
 		files = append(files, f)
@@ -501,6 +511,12 @@ func (r *Router) galihStatusEmbed(i *discordgo.InteractionCreate, v game.StatusV
 		color = colorWarn
 		desc = msg.GalihStatusOfferBanner(st.Offer)
 	}
+	if readyLine := msg.AchStatusReadyLine(v.UnclaimedAchievements); readyLine != "" {
+		if desc != "" {
+			desc += "\n"
+		}
+		desc += readyLine
+	}
 	fields := []*discordgo.MessageEmbedField{
 		{Name: msg.GalihFieldCoins, Value: fmt.Sprintf("%d", st.Coins), Inline: true},
 		{Name: msg.GalihFieldFrags, Value: fmt.Sprintf("%d", st.Fragments), Inline: true},
@@ -533,6 +549,7 @@ func (r *Router) galihStatusEmbed(i *discordgo.InteractionCreate, v game.StatusV
 		Fields:      fields,
 		Footer:      &discordgo.MessageEmbedFooter{Text: msg.GalihStatusFooter},
 	}
+	appendUnlockedField(embed, v.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && len(v.Galih) > 0 {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(v.Galih[0].Variant)); ok {
@@ -563,6 +580,7 @@ func (r *Router) galihDailyEmbed(i *discordgo.InteractionCreate, res game.DailyR
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Claimed && res.Food != "" {
 		if f, ok := attachThumb(embed, "food.png", r.deps.Game.ItemPreview(res.Food)); ok {
@@ -592,6 +610,7 @@ func (r *Router) galihWeeklyEmbed(i *discordgo.InteractionCreate, res game.Weekl
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Claimed && res.Food != "" {
 		if f, ok := attachThumb(embed, "food.png", r.deps.Game.ItemPreview(res.Food)); ok {
@@ -622,6 +641,7 @@ func (r *Router) galihCareEmbed(i *discordgo.InteractionCreate, res game.CareRes
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Done && len(res.Galih) > 0 {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Galih[0].Variant)); ok {
@@ -658,6 +678,7 @@ func (r *Router) galihTrainEmbed(i *discordgo.InteractionCreate, res game.TrainR
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil && res.Slot >= 0 && res.Slot < len(res.Player.Galih) {
 		if f, ok := attachThumb(embed, "galih.png", r.deps.Game.ItemPreview(res.Player.Galih[res.Slot].Variant)); ok {

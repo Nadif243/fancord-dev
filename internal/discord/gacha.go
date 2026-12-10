@@ -162,6 +162,7 @@ func (r *Router) gachaInfoEmbed(i *discordgo.InteractionCreate, v game.GachaView
 	if s := msg.RoomSettled(collectedText(v.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, v.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil {
 		if f, ok := attachThumb(embed, "token.png", r.deps.Game.ItemPreview(catalog.PullToken)); ok {
@@ -195,6 +196,7 @@ func (r *Router) gachaPullEmbed(i *discordgo.InteractionCreate, res game.PullRes
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil {
 		if f, ok := attachImage(embed, "item.png", r.deps.Game.ItemPreview(res.Item)); ok {
@@ -218,6 +220,7 @@ func (r *Router) gachaCraftEmbed(i *discordgo.InteractionCreate, res game.CraftR
 	if s := msg.RoomSettled(collectedText(res.Settled)); s != "" {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: s})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if r.deps.Game != nil {
 		if f, ok := attachThumb(embed, "token.png", r.deps.Game.ItemPreview(catalog.PullToken)); ok {

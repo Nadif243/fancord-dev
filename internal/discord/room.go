@@ -340,6 +340,7 @@ func roomViewEmbed(i *discordgo.InteractionCreate, look game.RoomLook, grid bool
 			Value: settled,
 		})
 	}
+	appendUnlockedField(embed, look.Unlocked)
 	if grid {
 		embed.Footer = &discordgo.MessageEmbedFooter{Text: msg.RoomGridLegend}
 	}
@@ -368,6 +369,7 @@ func roomHouseEmbed(i *discordgo.InteractionCreate, h game.HouseLook) (*discordg
 			Value: settled,
 		})
 	}
+	appendUnlockedField(embed, h.Unlocked)
 	var files []embedFile
 	if f, ok := attachImage(embed, "room.png", h.Picture); ok {
 		files = append(files, f)
@@ -391,6 +393,7 @@ func (r *Router) roomActionEmbed(i *discordgo.InteractionCreate, desc string, re
 			Value: settled,
 		})
 	}
+	appendUnlockedField(embed, res.Unlocked)
 	var files []embedFile
 	if f, ok := attachImage(embed, "room.png", res.Picture); ok {
 		files = append(files, f)

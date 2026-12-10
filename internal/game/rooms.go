@@ -181,12 +181,13 @@ type RoomResult struct {
 	Changed  bool   // false when the room was already like that
 	Picture  []byte
 	Settled  []TrainDone
+	Unlocked []AchievementUnlocked
 }
 
 // roomChange runs one change of one room, saves it, and draws the room afterwards.
 func (s *Service) roomChange(userID string, index int, fn func(p *player.Player, r *player.Room) (RoomResult, error)) (RoomResult, error) {
 	var res RoomResult
-	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+	settled, unlocked, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
 		r, err := roomAt(p, index)
 		if err != nil {
 			return false, err
@@ -197,7 +198,7 @@ func (s *Service) roomChange(userID string, index int, fn func(p *player.Player,
 	if err != nil {
 		return RoomResult{}, err
 	}
-	res.Room, res.Settled = index, settled
+	res.Room, res.Settled, res.Unlocked = index, settled, unlocked
 	res.Picture = s.picture(after, index)
 	return res, nil
 }
@@ -344,7 +345,7 @@ func (s *Service) PickUp(userID string, index int, x, y int) (RoomResult, error)
 // PlaceGalih places an unplaced Galih (or moves an already-placed Galih, including Main Galih) to tile (x, y) in room `roomIdx` (0-based).
 func (s *Service) PlaceGalih(userID string, slot, roomIdx, x, y int) (RoomResult, error) {
 	var res RoomResult
-	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+	settled, unlocked, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
 		if slot < 0 || slot >= len(p.Galih) {
 			return false, slotError(slot, len(p.Galih))
 		}
@@ -375,7 +376,7 @@ func (s *Service) PlaceGalih(userID string, slot, roomIdx, x, y int) (RoomResult
 	if err != nil {
 		return RoomResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	res.Picture = s.picture(after, roomIdx)
 	return res, nil
 }
@@ -387,7 +388,7 @@ func (s *Service) PickUpGalih(userID string, slot int) (RoomResult, error) {
 		res      RoomResult
 		drawRoom int = -1
 	)
-	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+	settled, unlocked, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
 		if slot < 0 || slot >= len(p.Galih) {
 			return false, slotError(slot, len(p.Galih))
 		}
@@ -408,7 +409,7 @@ func (s *Service) PickUpGalih(userID string, slot int) (RoomResult, error) {
 	if err != nil {
 		return RoomResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	if drawRoom >= 0 {
 		res.Picture = s.picture(after, drawRoom)
 	}
@@ -426,6 +427,7 @@ type MainGalihResult struct {
 	Changed     bool // false when slot 0 was already Main Galih
 	Picture     []byte
 	Settled     []TrainDone
+	Unlocked    []AchievementUnlocked
 }
 
 // SetMainGalih promotes the Galih at slot (0-based) to slot 0 (Main Galih).
@@ -433,7 +435,7 @@ type MainGalihResult struct {
 // If it was already placed in a room, both keep their current rooms and tiles.
 func (s *Service) SetMainGalih(userID string, slot int) (MainGalihResult, error) {
 	var res MainGalihResult
-	settled, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
+	settled, unlocked, after, err := s.act(userID, func(p *player.Player, _ time.Time) (bool, error) {
 		if slot < 0 || slot >= len(p.Galih) {
 			return false, slotError(slot, len(p.Galih))
 		}
@@ -472,7 +474,7 @@ func (s *Service) SetMainGalih(userID string, slot int) (MainGalihResult, error)
 	if err != nil {
 		return MainGalihResult{}, err
 	}
-	res.Settled = settled
+	res.Settled, res.Unlocked = settled, unlocked
 	if res.Changed && res.Room >= 0 && res.Room < len(after.Rooms) {
 		res.Picture = s.picture(after, res.Room)
 	}
@@ -528,18 +530,21 @@ type RoomLook struct {
 	FreeTiles int
 	Picture   []byte // nil when it could not be drawn
 	Settled   []TrainDone
+	Unlocked  []AchievementUnlocked
 }
 
 // Look shows room `index` (from 0) of `owner` to `viewer`. Anybody may look at anybody's room, even a viewer who has not started.
-// With withGrid the picture has the number of every tile written on it. Looking at your own room also collects finished heavy training, like every other command; looking at somebody else's changes nothing at all.
+// With withGrid the picture has the number of every tile written on it. Looking at your own room also collects finished heavy training, like every other command;
+// looking at somebody else's room records a daily-unique visit for the viewer if they have started playing.
 func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook, error) {
 	var (
-		p       player.Player
-		settled []TrainDone
+		p        player.Player
+		settled  []TrainDone
+		unlocked []AchievementUnlocked
 	)
 	if viewer == owner {
 		var err error
-		settled, p, err = s.act(owner, func(*player.Player, time.Time) (bool, error) { return false, nil })
+		settled, unlocked, p, err = s.act(owner, func(*player.Player, time.Time) (bool, error) { return false, nil })
 		if err != nil {
 			return RoomLook{}, err
 		}
@@ -557,6 +562,9 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 	if err != nil {
 		return RoomLook{}, err
 	}
+	if viewer != owner {
+		unlocked = s.recordVisit(viewer, owner)
+	}
 	grid, err := s.tilesWithGalih(p, index, -1, -1)
 	if err != nil {
 		return RoomLook{}, err
@@ -564,7 +572,7 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 	look := RoomLook{
 		Owner: owner, Mine: viewer == owner, Room: index, Rooms: len(p.Rooms),
 		FloorName: s.nameOf(r.Floor), WallName: s.nameOf(r.Wall),
-		FreeTiles: grid.freeTiles(), Settled: settled,
+		FreeTiles: grid.freeTiles(), Settled: settled, Unlocked: unlocked,
 	}
 	for slot, g := range p.Galih {
 		sp := s.effectiveSpot(p, slot)
@@ -592,22 +600,25 @@ func (s *Service) Look(viewer, owner string, index int, withGrid bool) (RoomLook
 
 // HouseLook is what a player sees of somebody's whole house.
 type HouseLook struct {
-	Owner   string
-	Mine    bool
-	Rooms   int    // how many rooms the owner has; the other slots of the picture are locked
-	Picture []byte // nil when it could not be drawn
-	Settled []TrainDone
+	Owner    string
+	Mine     bool
+	Rooms    int    // how many rooms the owner has; the other slots of the picture are locked
+	Picture  []byte // nil when it could not be drawn
+	Settled  []TrainDone
+	Unlocked []AchievementUnlocked
 }
 
 // House shows all rooms of `owner` in one picture to `viewer`. Like Look, anybody may look, and only looking at your own house collects finished heavy training.
+// Visiting another player's house records a daily-unique visit for the viewer if they have started playing.
 func (s *Service) House(viewer, owner string) (HouseLook, error) {
 	var (
-		p       player.Player
-		settled []TrainDone
+		p        player.Player
+		settled  []TrainDone
+		unlocked []AchievementUnlocked
 	)
 	if viewer == owner {
 		var err error
-		settled, p, err = s.act(owner, func(*player.Player, time.Time) (bool, error) { return false, nil })
+		settled, unlocked, p, err = s.act(owner, func(*player.Player, time.Time) (bool, error) { return false, nil })
 		if err != nil {
 			return HouseLook{}, err
 		}
@@ -620,8 +631,9 @@ func (s *Service) House(viewer, owner string) (HouseLook, error) {
 			return HouseLook{}, ErrNoSuchPlayer
 		}
 		p = got
+		unlocked = s.recordVisit(viewer, owner)
 	}
-	return HouseLook{Owner: owner, Mine: viewer == owner, Rooms: len(p.Rooms), Picture: s.houseImage(p), Settled: settled}, nil
+	return HouseLook{Owner: owner, Mine: viewer == owner, Rooms: len(p.Rooms), Picture: s.houseImage(p), Settled: settled, Unlocked: unlocked}, nil
 }
 
 // OwnedItem is an item the player owns, with how many copies.

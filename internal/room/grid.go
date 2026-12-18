@@ -33,6 +33,7 @@ var glyphs = map[byte][5]string{
 	'N': {"110", "101", "101", "101", "101"},
 	'O': {"111", "101", "101", "101", "111"},
 	'R': {"110", "101", "110", "101", "101"},
+	'S': {"111", "100", "111", "001", "111"},
 }
 
 // textWidth is how many pixels wide a label is: the glyphs and one empty column between them.

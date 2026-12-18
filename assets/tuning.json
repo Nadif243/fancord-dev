@@ -81,6 +81,7 @@
       "theme": "christmas",
       "start": "2026-12-20",
       "claim_start": "2026-12-25",
+      "claim_end": "2027-01-01",
       "end": "2027-01-04",
       "claim_sets": ["christmas_2026"],
       "shop": [

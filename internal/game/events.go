@@ -8,12 +8,14 @@ import (
 	"github.com/Nadif243/fancord-bot/internal/catalog"
 	"github.com/Nadif243/fancord-bot/internal/player"
 	"github.com/Nadif243/fancord-bot/internal/tuning"
+	"github.com/Nadif243/fancord-bot/internal/wib"
 )
 
 // Seasonal event errors (all player-facing refusals under ErrBadInput).
 var (
 	ErrNoActiveEvent       = fmt.Errorf("%w: no seasonal event is active right now", ErrBadInput)
 	ErrEventClaimNotOpen   = fmt.Errorf("%w: the event claim window is not open yet", ErrBadInput)
+	ErrEventClaimClosed    = fmt.Errorf("%w: the event claim window has ended", ErrBadInput)
 	ErrEventAlreadyClaimed = fmt.Errorf("%w: event reward has already been claimed", ErrBadInput)
 	ErrEventUnknownSet     = fmt.Errorf("%w: that item set is not offered by this event", ErrBadInput)
 )
@@ -43,9 +45,11 @@ type EventView struct {
 	Theme          string
 	Start          string
 	ClaimStart     string
+	ClaimEnd       string
 	End            string
 	LastDay        string
 	ClaimOpen      bool
+	ClaimClosed    bool
 	ClaimedSet     string
 	ClaimedSetName string
 	Coins          int
@@ -139,18 +143,21 @@ func (s *Service) eventOf(p *player.Player, now time.Time) EventView {
 	if p.Claims.Events != nil {
 		claimedSet = p.Claims.Events[ev.ID]
 	}
+	claimEnd := ev.EffectiveClaimEnd()
 	v := EventView{
-		Active:     true,
-		ID:         ev.ID,
-		Name:       ev.Name,
-		Theme:      ev.Theme,
-		Start:      ev.Start,
-		ClaimStart: ev.ClaimStart,
-		End:        ev.End,
-		LastDay:    ev.LastDay(),
-		ClaimOpen:  ev.ClaimOpen(now),
-		ClaimedSet: claimedSet,
-		Coins:      p.Coins,
+		Active:      true,
+		ID:          ev.ID,
+		Name:        ev.Name,
+		Theme:       ev.Theme,
+		Start:       ev.Start,
+		ClaimStart:  ev.ClaimStart,
+		ClaimEnd:    claimEnd,
+		End:         ev.End,
+		LastDay:     ev.LastDay(),
+		ClaimOpen:   ev.ClaimOpen(now),
+		ClaimClosed: wib.Day(now) >= claimEnd,
+		ClaimedSet:  claimedSet,
+		Coins:       p.Coins,
 	}
 	if claimedSet != "" {
 		v.ClaimedSetName = displaySetName(claimedSet)
@@ -243,6 +250,9 @@ func (s *Service) ClaimEvent(userID, setID string) (EventClaimResult, error) {
 			return false, ErrNoActiveEvent
 		}
 		if !ev.ClaimOpen(now) {
+			if wib.Day(now) >= ev.EffectiveClaimEnd() {
+				return false, ErrEventClaimClosed
+			}
 			return false, ErrEventClaimNotOpen
 		}
 		if p.Claims.Events != nil && p.Claims.Events[ev.ID] != "" {

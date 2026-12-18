@@ -175,13 +175,14 @@ type EventShopItem struct {
 	Limit int    `json:"limit"`
 }
 
-// Event defines one scheduled seasonal event window (dates are WIB YYYY-MM-DD; end is exclusive at 00:00 WIB).
+// Event defines one scheduled seasonal event window (dates are WIB YYYY-MM-DD; end and claim_end are exclusive at 00:00 WIB).
 type Event struct {
 	ID         string          `json:"id"`
 	Name       string          `json:"name"`
 	Theme      string          `json:"theme"`
 	Start      string          `json:"start"`
 	ClaimStart string          `json:"claim_start"`
+	ClaimEnd   string          `json:"claim_end,omitempty"`
 	End        string          `json:"end"`
 	ClaimSets  []string        `json:"claim_sets"`
 	Shop       []EventShopItem `json:"shop"`
@@ -193,10 +194,18 @@ func (e Event) Active(t time.Time) bool {
 	return d >= e.Start && d < e.End
 }
 
+// EffectiveClaimEnd returns ClaimEnd when set, or falls back to End.
+func (e Event) EffectiveClaimEnd() string {
+	if e.ClaimEnd != "" {
+		return e.ClaimEnd
+	}
+	return e.End
+}
+
 // ClaimOpen reports whether the event's free set claim window is open at t.
 func (e Event) ClaimOpen(t time.Time) bool {
 	d := wib.Day(t)
-	return d >= e.ClaimStart && d < e.End
+	return d >= e.ClaimStart && d < e.EffectiveClaimEnd()
 }
 
 // LastDay returns the final inclusive WIB day of the event (one calendar day before End).
@@ -514,6 +523,19 @@ func (t *Tuning) checkEvents(inRange func(string, int, int, int), add func(strin
 		_, errEnd := time.Parse(time.DateOnly, ev.End)
 		if errEnd != nil {
 			add("%s.end %q is not YYYY-MM-DD", prefix, ev.End)
+		}
+		if ev.ClaimEnd != "" {
+			_, errClaimEnd := time.Parse(time.DateOnly, ev.ClaimEnd)
+			if errClaimEnd != nil {
+				add("%s.claim_end %q is not YYYY-MM-DD", prefix, ev.ClaimEnd)
+			} else {
+				if errClaim == nil && ev.ClaimStart >= ev.ClaimEnd {
+					add("%s.claim_start (%s) must be before claim_end (%s)", prefix, ev.ClaimStart, ev.ClaimEnd)
+				}
+				if errEnd == nil && ev.ClaimEnd > ev.End {
+					add("%s.claim_end (%s) is after end (%s)", prefix, ev.ClaimEnd, ev.End)
+				}
+			}
 		}
 		if errStart == nil && errClaim == nil && ev.ClaimStart < ev.Start {
 			add("%s.claim_start (%s) is before start (%s)", prefix, ev.ClaimStart, ev.Start)

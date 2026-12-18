@@ -151,6 +151,7 @@ func eventFailure(s *discordgo.Session, i *discordgo.InteractionCreate, user, wh
 	text := map[error]string{
 		game.ErrNoActiveEvent:       msg.EventNoActive,
 		game.ErrEventClaimNotOpen:   msg.EventClaimNotOpenErr,
+		game.ErrEventClaimClosed:    msg.EventClaimClosedErr,
 		game.ErrEventAlreadyClaimed: msg.EventAlreadyClaimedErr,
 		game.ErrEventUnknownSet:     msg.EventUnknownSetErr,
 		game.ErrNotForSale:          msg.EventNotForSaleErr,
@@ -180,8 +181,8 @@ func eventInactiveEmbed(i *discordgo.InteractionCreate, v game.EventView) *disco
 
 func eventInfoEmbed(i *discordgo.InteractionCreate, v game.EventView, notice string) *discordgo.MessageEmbed {
 	fields := []*discordgo.MessageEmbedField{
-		{Name: msg.EventFieldSchedule, Value: msg.EventScheduleText(v.Start, v.ClaimStart, v.LastDay, v.End)},
-		{Name: msg.EventFieldClaimStatus, Value: msg.EventClaimStatusText(v.ClaimOpen, v.ClaimStart, v.ClaimedSetName, len(v.ClaimSets))},
+		{Name: msg.EventFieldSchedule, Value: msg.EventScheduleText(v.Start, v.ClaimStart, v.ClaimEnd, v.LastDay, v.End)},
+		{Name: msg.EventFieldClaimStatus, Value: msg.EventClaimStatusText(v.ClaimOpen, v.ClaimClosed, v.ClaimStart, v.ClaimEnd, v.ClaimedSetName, len(v.ClaimSets))},
 	}
 	if len(v.ClaimSets) > 0 {
 		var blocks []string
@@ -233,7 +234,7 @@ func eventShopLines(v game.EventView) []msg.ShopLine {
 func (r *Router) eventShopEmbed(i *discordgo.InteractionCreate, v game.EventView) (*discordgo.MessageEmbed, []embedFile) {
 	fields := []*discordgo.MessageEmbedField{
 		{Name: msg.EventFieldShop, Value: msg.EventShopNumberedLines(eventShopLines(v))},
-		{Name: msg.EventFieldSchedule, Value: msg.EventScheduleText(v.Start, v.ClaimStart, v.LastDay, v.End)},
+		{Name: msg.EventFieldSchedule, Value: msg.EventScheduleText(v.Start, v.ClaimStart, v.ClaimEnd, v.LastDay, v.End)},
 	}
 	if settled := msg.RoomSettled(collectedText(v.Settled)); settled != "" {
 		fields = append(fields, &discordgo.MessageEmbedField{Name: msg.RoomFieldSettled, Value: settled})
@@ -344,10 +345,10 @@ type eventComponent struct {
 	Count int
 }
 
-func evtInfoID(owner string) string          { return "evt:info:" + owner }
-func evtShopID(owner string) string          { return "evt:shop:" + owner }
-func evtPickID(owner string) string          { return "evt:pick:" + owner }
-func evtClaimID(owner, setID string) string  { return "evt:claim:" + owner + ":" + setID }
+func evtInfoID(owner string) string         { return "evt:info:" + owner }
+func evtShopID(owner string) string         { return "evt:shop:" + owner }
+func evtPickID(owner string) string         { return "evt:pick:" + owner }
+func evtClaimID(owner, setID string) string { return "evt:claim:" + owner + ":" + setID }
 func evtBuyID(owner, item string, count int) string {
 	return fmt.Sprintf("evt:buy:%s:%s:%d", owner, item, count)
 }

@@ -325,28 +325,28 @@ var achievementDefs = []achievementDef{
 	{
 		id: "cat_floors", category: AchCatCollection, name: "Kolektor Lantai",
 		desc:     func(t int) string { return fmt.Sprintf("Miliki semua %d gaya lantai", t) },
-		target:   func(s *Service) int { return len(s.cat.Live(catalog.Floor)) },
+		target:   func(s *Service) int { return s.livePermanentCount(catalog.Floor) },
 		progress: func(s *Service, p *player.Player) int { return s.countOwnedKind(p, catalog.Floor) },
 		reward:   AchievementReward{Coins: 250, Tickets: 2},
 	},
 	{
 		id: "cat_walls", category: AchCatCollection, name: "Kolektor Dinding",
 		desc:     func(t int) string { return fmt.Sprintf("Miliki semua %d gaya dinding", t) },
-		target:   func(s *Service) int { return len(s.cat.Live(catalog.Wall)) },
+		target:   func(s *Service) int { return s.livePermanentCount(catalog.Wall) },
 		progress: func(s *Service, p *player.Player) int { return s.countOwnedKind(p, catalog.Wall) },
 		reward:   AchievementReward{Coins: 250, Tickets: 2},
 	},
 	{
 		id: "cat_furniture", category: AchCatCollection, name: "Kolektor Furnitur",
 		desc:     func(t int) string { return fmt.Sprintf("Miliki semua %d furnitur", t) },
-		target:   func(s *Service) int { return len(s.cat.Live(catalog.Furniture)) },
+		target:   func(s *Service) int { return s.livePermanentCount(catalog.Furniture) },
 		progress: func(s *Service, p *player.Player) int { return s.countOwnedKind(p, catalog.Furniture) },
 		reward:   AchievementReward{Coins: 350, Tickets: 3},
 	},
 	{
 		id: "cat_decor", category: AchCatCollection, name: "Kolektor Dekorasi",
 		desc:     func(t int) string { return fmt.Sprintf("Miliki semua %d dekorasi dinding", t) },
-		target:   func(s *Service) int { return len(s.cat.Live(catalog.WallDecor)) },
+		target:   func(s *Service) int { return s.livePermanentCount(catalog.WallDecor) },
 		progress: func(s *Service, p *player.Player) int { return s.countOwnedKind(p, catalog.WallDecor) },
 		reward:   AchievementReward{Coins: 300, Tickets: 2},
 	},
@@ -354,9 +354,22 @@ var achievementDefs = []achievementDef{
 
 func achStateKey(id string) string { return achStatePrefix + id }
 
+func (s *Service) livePermanentCount(kind catalog.Kind) int {
+	n := 0
+	for _, it := range s.cat.Live(kind) {
+		if it.Rarity != catalog.Special {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *Service) countOwnedKind(p *player.Player, kind catalog.Kind) int {
 	n := 0
 	for _, it := range s.cat.Live(kind) {
+		if it.Rarity == catalog.Special {
+			continue
+		}
 		if s.owned(p, it) > 0 {
 			n++
 		}

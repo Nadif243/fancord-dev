@@ -72,5 +72,26 @@
       "food": "food_dango",
       "food_count": 2
     }
-  }
+  },
+
+  "events": [
+    {
+      "id": "christmas_2026",
+      "name": "Natal 2026",
+      "theme": "christmas",
+      "start": "2026-12-20",
+      "claim_start": "2026-12-25",
+      "end": "2027-01-04",
+      "claim_sets": ["christmas_2026"],
+      "shop": [
+        { "item": "floor_xmas_snowy_cobble", "price": 120, "limit": 1 },
+        { "item": "floor_xmas_tartan_carpet", "price": 120, "limit": 1 },
+        { "item": "wall_xmas_garland_wall", "price": 120, "limit": 1 },
+        { "item": "furniture_xmas_fireplace", "price": 120, "limit": 3 },
+        { "item": "furniture_xmas_tree", "price": 120, "limit": 3 },
+        { "item": "decor_xmas_stockings", "price": 120, "limit": 3 },
+        { "item": "decor_xmas_wreath", "price": 120, "limit": 3 }
+      ]
+    }
+  ]
 }

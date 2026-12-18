@@ -89,6 +89,14 @@ type GameService interface {
 	AdminGive(userID string, req game.AdminDelta) (game.AdminDeltaResult, error)
 	AdminTake(userID string, req game.AdminDelta) (game.AdminDeltaResult, error)
 	AdminRepair(userID, action string, streak int) (game.AdminRepairResult, error)
+
+	// seasonal events (see events.go in the game package)
+	Event(userID string) (game.EventView, error)
+	EventForSale(userID string) ([]game.EventShopEntry, error)
+	EventClaimChoices() (eventName string, claimOpen bool, choices []game.Choice)
+	ClaimEvent(userID, setID string) (game.EventClaimResult, error)
+	BuyEvent(userID, item string, count int) (game.EventBuyResult, error)
+	EventShelf(v game.EventView) []byte
 }
 
 // GameClock is the staff clock of the game (see game.Clock). A nil GameClock in Deps means /devclock is not offered.

@@ -8,9 +8,10 @@ import (
 // previewSpec turns a catalog item into the room package's preview description.
 func previewSpec(it catalog.Item) room.PreviewSpec {
 	sp := room.PreviewSpec{
-		Kind: room.PreviewKind(it.Kind),
-		ID:   it.ID,
-		Rare: it.Rarity == catalog.Rare,
+		Kind:    room.PreviewKind(it.Kind),
+		ID:      it.ID,
+		Rare:    it.Rarity == catalog.Rare,
+		Special: it.Rarity == catalog.Special,
 	}
 	if it.Footprint != nil {
 		sp.W, sp.D = it.Footprint.W, it.Footprint.D
@@ -40,13 +41,14 @@ func (s *Service) ItemPreview(id string) []byte {
 // Slots are numbered from 1 in display order; sold-out or already-owned styles are dimmed.
 // It returns nil when the shop has no items or the shelf cannot be drawn.
 func (s *Service) ShopShelf(v ShopView) []byte {
-	if s.paint == nil {
-		return nil
-	}
 	entries := make([]ShopEntry, 0, len(v.Rotating)+len(v.Always))
 	entries = append(entries, v.Rotating...)
 	entries = append(entries, v.Always...)
-	if len(entries) == 0 {
+	return s.renderEntryShelf(entries, "day", v.Day)
+}
+
+func (s *Service) renderEntryShelf(entries []ShopEntry, logKey, logVal string) []byte {
+	if s.paint == nil || len(entries) == 0 {
 		return nil
 	}
 	specs := make([]room.PreviewSpec, 0, len(entries))
@@ -65,7 +67,7 @@ func (s *Service) ShopShelf(v ShopView) []byte {
 	}
 	png, err := s.paint.RenderShelf(specs)
 	if err != nil {
-		s.log.Error("could not draw the shop shelf", "day", v.Day, "err", err)
+		s.log.Error("could not draw shelf", logKey, logVal, "err", err)
 		return nil
 	}
 	return png

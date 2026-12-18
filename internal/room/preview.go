@@ -24,16 +24,17 @@ const (
 
 // PreviewSpec describes one item to draw as a single embed preview or as one tile on a shop shelf.
 type PreviewSpec struct {
-	Kind   PreviewKind
-	ID     string
-	W, D   int  // footprint for furniture and wall decor (ignored for other kinds)
-	Rare   bool // uses the gold rare border and badge
-	Number int  // optional 1-based slot number drawn in the top-left corner (0 omits it)
-	Sold   bool // dims the item when sold out or already owned
+	Kind    PreviewKind
+	ID      string
+	W, D    int  // footprint for furniture and wall decor (ignored for other kinds)
+	Rare    bool // uses the gold rare border and R badge
+	Special bool // uses the gold border and S badge
+	Number  int  // optional 1-based slot number drawn in the top-left corner (0 omits it)
+	Sold    bool // dims the item when sold out or already owned
 }
 
 func (p PreviewSpec) key() string {
-	return fmt.Sprintf("%s:%s:%dx%d:r=%t:n=%d:s=%t", p.Kind, p.ID, p.W, p.D, p.Rare, p.Number, p.Sold)
+	return fmt.Sprintf("%s:%s:%dx%d:r=%t:sp=%t:n=%d:s=%t", p.Kind, p.ID, p.W, p.D, p.Rare, p.Special, p.Number, p.Sold)
 }
 
 // Card layout constants in art pixels, before integer enlargement.
@@ -138,12 +139,17 @@ func (s *Studio) artCard(spec PreviewSpec) (*image.NRGBA, error) {
 		dimRect(card, image.Rect(cardBorder, cardBorder, cardSize-cardBorder, cardSize-cardBorder))
 	}
 
-	drawCardFrame(card, spec.Rare)
+	drawCardFrame(card, spec.Rare || spec.Special)
 
 	if spec.Number > 0 {
 		drawCornerBadge(card, strconv.Itoa(spec.Number), cardBorder+2, cardBorder+2, colInk, colGridText)
 	}
-	if spec.Rare {
+	switch {
+	case spec.Special:
+		label := "S"
+		bw := textWidth(label) + 4
+		drawCornerBadge(card, label, cardSize-cardBorder-2-bw, cardBorder+2, colEmber, colGridText)
+	case spec.Rare:
 		label := "R"
 		bw := textWidth(label) + 4
 		drawCornerBadge(card, label, cardSize-cardBorder-2-bw, cardBorder+2, colGemMagenta, colGridText)

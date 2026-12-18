@@ -108,6 +108,15 @@ func HelpShopSections() []HelpPageSection {
 			},
 		},
 		{
+			Heading: "Event Musiman",
+			Lines: []string{
+				"`/event view` — Lihat jadwal event aktif, klaim set gratis, dan tombol toko event",
+				"`/event claim` — Klaim 1 set hadiah gratis event (setelah tanggal klaim dibuka)",
+				"`/event shop` — Buka Toko Event beserta pratinjau barang spesial",
+				"`/event buy` — Beli barang spesial dari Toko Event",
+			},
+		},
+		{
 			Heading: "Gacha & Stream",
 			Lines: []string{
 				"`/gacha info` — Lihat peluang langka, sisa pity, dan daftar isi pool",

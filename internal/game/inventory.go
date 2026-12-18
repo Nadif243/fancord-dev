@@ -76,10 +76,10 @@ func (s *Service) inventoryOf(p *player.Player) InventoryView {
 
 	build := func(kind catalog.Kind) (items []InventoryItem, liveTotal int) {
 		for _, it := range s.cat.OfKind(kind) {
-			if it.Status == catalog.Live {
+			owned := s.owned(p, it)
+			if it.Status == catalog.Live && (it.Rarity != catalog.Special || owned > 0) {
 				liveTotal++
 			}
-			owned := s.owned(p, it)
 			if owned <= 0 {
 				continue
 			}

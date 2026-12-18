@@ -164,6 +164,21 @@ var itemSetDefs = []itemSetDef{
 			{Item: "decor_gear_blueprint", Wall: player.WallLeft, X: 2, Y: 1},
 		},
 	},
+	{
+		id:     "christmas_2026",
+		name:   "Natal 2026",
+		reward: AchievementReward{Coins: 200, Tickets: 2},
+		floor:  "floor_xmas_tartan_carpet",
+		wall:   "wall_xmas_garland_wall",
+		placed: []player.Placed{
+			{Item: "furniture_xmas_fireplace", X: 1, Y: 1, Facing: player.FacingLeft},
+			{Item: "furniture_xmas_tree", X: 4, Y: 1},
+		},
+		decor: []player.Hung{
+			{Item: "decor_xmas_stockings", Wall: player.WallLeft, X: 2, Y: 1},
+			{Item: "decor_xmas_wreath", Wall: player.WallRight, X: 3, Y: 1},
+		},
+	},
 }
 
 func setStateKey(id string) string { return setStatePrefix + id }

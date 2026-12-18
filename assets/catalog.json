@@ -26,6 +26,8 @@
     { "id": "floor_lacquer_brass_inlay", "name": "Lacquer Brass Inlay", "kind": "floor_style", "rarity": "rare",   "set": "dojo",        "status": "live", "sources": ["gacha"] },
     { "id": "floor_iron_boiler_grate",   "name": "Iron Boiler Grate",   "kind": "floor_style", "rarity": "rare",   "set": "steam_iron",  "status": "live", "sources": ["gacha"] },
     { "id": "floor_pewter_steam_grate",  "name": "Pewter Steam Grate",  "kind": "floor_style", "rarity": "rare",   "status": "live", "sources": ["gacha"] },
+    { "id": "floor_xmas_snowy_cobble",   "name": "Snowy Cobble",        "kind": "floor_style", "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
+    { "id": "floor_xmas_tartan_carpet",  "name": "Tartan Carpet",       "kind": "floor_style", "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
 
     { "id": "wall_plain_wood",       "name": "Plain Wood",       "kind": "wall_style", "rarity": "common", "status": "live", "sources": ["starter"] },
     { "id": "wall_amber_panel",      "name": "Amber Panel",      "kind": "wall_style", "rarity": "common", "set": "cozy_den",    "status": "live", "sources": ["shop"] },
@@ -37,6 +39,7 @@
     { "id": "wall_shoji_screen",     "name": "Shoji Screen",     "kind": "wall_style", "rarity": "rare",   "status": "live", "sources": ["gacha"] },
     { "id": "wall_copper_pipe_wall", "name": "Copper Pipe Wall", "kind": "wall_style", "rarity": "common", "set": "steam_brass", "status": "live", "sources": ["gacha"] },
     { "id": "wall_sakura_fusuma",    "name": "Sakura Fusuma",    "kind": "wall_style", "rarity": "rare",   "set": "sakura",      "status": "live", "sources": ["gacha"] },
+    { "id": "wall_xmas_garland_wall","name": "Garland Wall",     "kind": "wall_style", "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
 
     { "id": "furniture_cushion_red",           "name": "Red Cushion",            "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["starter", "gacha"] },
     { "id": "furniture_cushion_blue",          "name": "Blue Cushion",           "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "status": "live", "sources": ["starter", "gacha"] },
@@ -54,6 +57,8 @@
     { "id": "furniture_scratch_post",          "name": "Scratch Post",           "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "set": "cozy_den",    "status": "live", "sources": ["shop", "gacha"] },
     { "id": "furniture_steam_bed",             "name": "Steam Bed",              "kind": "furniture", "footprint": { "w": 2, "d": 1 }, "rarity": "rare",   "set": "steam_brass", "status": "live", "sources": ["gacha"] },
     { "id": "furniture_zabuton_sakura",        "name": "Sakura Zabuton",         "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "rare",   "set": "sakura",      "status": "live", "sources": ["shop", "gacha"] },
+    { "id": "furniture_xmas_fireplace",        "name": "Christmas Fireplace",    "kind": "furniture", "footprint": { "w": 2, "d": 1 }, "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
+    { "id": "furniture_xmas_tree",             "name": "Christmas Tree",         "kind": "furniture", "footprint": { "w": 1, "d": 1 }, "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
 
     { "id": "food_berry",     "name": "Berry",     "kind": "food", "rarity": "common", "status": "live", "sources": ["reward", "shop"] },
     { "id": "food_dango",     "name": "Dango",     "kind": "food", "rarity": "common", "status": "live", "sources": ["shop"] },
@@ -72,6 +77,8 @@
     { "id": "decor_steam_radiator",  "name": "Steam Radiator",  "kind": "wall_decor", "footprint": { "w": 2, "d": 1 }, "rarity": "common", "set": "steam_iron",  "status": "live", "sources": ["shop", "gacha"] },
     { "id": "decor_steampunk_pipes", "name": "Steampunk Pipes", "kind": "wall_decor", "footprint": { "w": 2, "d": 1 }, "rarity": "rare",   "set": "steam_iron",  "status": "live", "sources": ["shop", "gacha"] },
     { "id": "decor_wall_lantern",    "name": "Wall Lantern",    "kind": "wall_decor", "footprint": { "w": 1, "d": 1 }, "rarity": "common", "set": "cozy_den",    "status": "live", "sources": ["shop", "gacha"] },
+    { "id": "decor_xmas_stockings",  "name": "Christmas Stockings", "kind": "wall_decor", "footprint": { "w": 2, "d": 1 }, "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
+    { "id": "decor_xmas_wreath",     "name": "Christmas Wreath",    "kind": "wall_decor", "footprint": { "w": 1, "d": 1 }, "rarity": "special", "set": "christmas_2026", "status": "live", "sources": ["event"] },
 
     { "id": "token_pull", "name": "Kristal", "kind": "token", "rarity": "common", "status": "live", "sources": ["reward"] }
   ]

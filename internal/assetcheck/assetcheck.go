@@ -104,6 +104,7 @@ func checkTuning(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
 	}
 	checkShop(tn, cat, rep)
 	checkGacha(cat, rep)
+	checkEvents(tn, cat, rep)
 }
 
 // checkShop compares the shop's numbers with the catalog: what is always for sale must be a live food that names the shop as a source,
@@ -134,6 +135,36 @@ func checkShop(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
 	}
 	if n := len(cat.Rotating()); n < tn.Shop.Slots {
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf("the shop has %d slots but only %d items can rotate through them; the shop will show %d", tn.Shop.Slots, n, n))
+	}
+}
+
+// checkEvents verifies that every seasonal event references live catalog items and valid non-empty sets.
+func checkEvents(tn *tuning.Tuning, cat *catalog.Catalog, rep *Report) {
+	setLive := map[string]int{}
+	for _, it := range cat.Items() {
+		if it.Status == catalog.Live && it.Set != "" {
+			setLive[it.Set]++
+		}
+	}
+	for _, ev := range tn.Events {
+		for _, sid := range ev.ClaimSets {
+			if setLive[sid] == 0 {
+				rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: event %q claim_set %q has no live items in catalog.json", ev.ID, sid))
+			}
+		}
+		for _, si := range ev.Shop {
+			it, ok := cat.Get(si.Item)
+			switch {
+			case !ok:
+				rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: event %q shop has %q, which is not in catalog.json", ev.ID, si.Item))
+			case it.Status != catalog.Live:
+				rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: event %q shop has %q, which is %s in catalog.json", ev.ID, si.Item, it.Status))
+			case it.Kind != catalog.Floor && it.Kind != catalog.Wall && it.Kind != catalog.Furniture && it.Kind != catalog.WallDecor:
+				rep.Errors = append(rep.Errors, fmt.Sprintf("tuning.json: event %q shop item %q (%s) is not a housing item", ev.ID, si.Item, it.Kind))
+			case (it.Kind == catalog.Floor || it.Kind == catalog.Wall) && si.Limit > 1:
+				rep.Warnings = append(rep.Warnings, fmt.Sprintf("tuning.json: event %q style %q has limit %d (1 is enough for styles)", ev.ID, si.Item, si.Limit))
+			}
+		}
 	}
 }
 

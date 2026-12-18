@@ -121,11 +121,13 @@ type Today struct {
 	Visited []string `json:"visited,omitempty"`
 }
 
-// Claims are the last day or week each reward was taken, plus claimed stream reward keys ("normal:<videoID>" / "collab:<videoID>"), so a button pressed twice pays once.
+// Claims are the last day or week each reward was taken, claimed stream reward keys ("normal:<videoID>" / "collab:<videoID>"), seasonal event set claims, and per-event shop purchase counts.
 type Claims struct {
-	Daily   string   `json:"daily,omitempty"`
-	Weekly  string   `json:"weekly,omitempty"`
-	Streams []string `json:"streams,omitempty"`
+	Daily       string                    `json:"daily,omitempty"`
+	Weekly      string                    `json:"weekly,omitempty"`
+	Streams     []string                  `json:"streams,omitempty"`
+	Events      map[string]string         `json:"events,omitempty"`
+	EventBought map[string]map[string]int `json:"event_bought,omitempty"`
 }
 
 // Player is everything the game knows about one person.
@@ -268,6 +270,22 @@ func (p Player) Validate() error {
 			add("pity %q is negative", k)
 		}
 	}
+	for ev, setID := range p.Claims.Events {
+		if ev == "" || setID == "" {
+			add("event claim has empty id (%q -> %q)", ev, setID)
+		}
+	}
+	for ev, bought := range p.Claims.EventBought {
+		if ev == "" {
+			add("event purchase map has empty event id")
+			continue
+		}
+		for item, n := range bought {
+			if item == "" || n <= 0 {
+				add("event %q purchases have %q x %d", ev, item, n)
+			}
+		}
+	}
 	if len(bad) > 0 {
 		return fmt.Errorf("%w: %s", ErrCorrupt, strings.Join(bad, "; "))
 	}
@@ -383,6 +401,18 @@ func (p Player) Clone() Player {
 	c.Pity = cloneMap(p.Pity)
 	if p.Claims.Streams != nil {
 		c.Claims.Streams = append([]string{}, p.Claims.Streams...)
+	}
+	if p.Claims.Events != nil {
+		c.Claims.Events = make(map[string]string, len(p.Claims.Events))
+		for k, v := range p.Claims.Events {
+			c.Claims.Events[k] = v
+		}
+	}
+	if p.Claims.EventBought != nil {
+		c.Claims.EventBought = make(map[string]map[string]int, len(p.Claims.EventBought))
+		for ev, m := range p.Claims.EventBought {
+			c.Claims.EventBought[ev] = cloneMap(m)
+		}
 	}
 	if p.Today.Bought != nil {
 		c.Today.Bought = cloneMap(p.Today.Bought)

@@ -12,6 +12,9 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/Nadif243/fancord-bot/internal/wib"
 )
 
 // FormatVersion is the version number written in tuning.json.
@@ -164,6 +167,47 @@ type Stream struct {
 	Collab    CollabStreamReward `json:"collab"`
 }
 
+// EventShopItem is one limited-time item sold in a seasonal event shop.
+// Limit caps how many copies one player may buy per event (0 means uncapped except single-ownership for styles).
+type EventShopItem struct {
+	Item  string `json:"item"`
+	Price int    `json:"price"`
+	Limit int    `json:"limit"`
+}
+
+// Event defines one scheduled seasonal event window (dates are WIB YYYY-MM-DD; end is exclusive at 00:00 WIB).
+type Event struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Theme      string          `json:"theme"`
+	Start      string          `json:"start"`
+	ClaimStart string          `json:"claim_start"`
+	End        string          `json:"end"`
+	ClaimSets  []string        `json:"claim_sets"`
+	Shop       []EventShopItem `json:"shop"`
+}
+
+// Active reports whether the event (and its event shop) is open at t.
+func (e Event) Active(t time.Time) bool {
+	d := wib.Day(t)
+	return d >= e.Start && d < e.End
+}
+
+// ClaimOpen reports whether the event's free set claim window is open at t.
+func (e Event) ClaimOpen(t time.Time) bool {
+	d := wib.Day(t)
+	return d >= e.ClaimStart && d < e.End
+}
+
+// LastDay returns the final inclusive WIB day of the event (one calendar day before End).
+func (e Event) LastDay() string {
+	t, err := time.Parse(time.DateOnly, e.End)
+	if err != nil {
+		return e.End
+	}
+	return t.AddDate(0, 0, -1).Format(time.DateOnly)
+}
+
 // Tuning is the whole file.
 type Tuning struct {
 	Version int `json:"version"`
@@ -181,6 +225,7 @@ type Tuning struct {
 	Gacha   Gacha          `json:"gacha"`
 	Extract Extract        `json:"extract"`
 	Stream  Stream         `json:"stream"`
+	Events  []Event        `json:"events,omitempty"`
 }
 
 // Parse reads and checks the file. It reports every problem it finds, so one run shows everything to fix.
@@ -284,6 +329,7 @@ func (t *Tuning) check() []string {
 	t.checkGacha(inRange, add)
 	t.checkExtract(inRange, add)
 	t.checkStream(inRange, add)
+	t.checkEvents(inRange, add)
 	slices.Sort(bad)
 	return bad
 }
@@ -438,6 +484,103 @@ func (t *Tuning) checkStream(inRange func(string, int, int, int), add func(strin
 			add("stream.collab.groups contains an empty group name")
 		}
 	}
+}
+
+func (t *Tuning) checkEvents(inRange func(string, int, int, int), add func(string, ...any)) {
+	seenIDs := map[string]bool{}
+	for idx, ev := range t.Events {
+		prefix := fmt.Sprintf("events[%d]", idx)
+		if strings.TrimSpace(ev.ID) == "" {
+			add("%s.id is empty", prefix)
+		} else if seenIDs[ev.ID] {
+			add("%s.id %q is duplicated", prefix, ev.ID)
+		} else {
+			seenIDs[ev.ID] = true
+		}
+		if strings.TrimSpace(ev.Name) == "" {
+			add("%s.name is empty", prefix)
+		}
+		if strings.TrimSpace(ev.Theme) == "" {
+			add("%s.theme is empty", prefix)
+		}
+		_, errStart := time.Parse(time.DateOnly, ev.Start)
+		if errStart != nil {
+			add("%s.start %q is not YYYY-MM-DD", prefix, ev.Start)
+		}
+		_, errClaim := time.Parse(time.DateOnly, ev.ClaimStart)
+		if errClaim != nil {
+			add("%s.claim_start %q is not YYYY-MM-DD", prefix, ev.ClaimStart)
+		}
+		_, errEnd := time.Parse(time.DateOnly, ev.End)
+		if errEnd != nil {
+			add("%s.end %q is not YYYY-MM-DD", prefix, ev.End)
+		}
+		if errStart == nil && errClaim == nil && ev.ClaimStart < ev.Start {
+			add("%s.claim_start (%s) is before start (%s)", prefix, ev.ClaimStart, ev.Start)
+		}
+		if errClaim == nil && errEnd == nil && ev.ClaimStart >= ev.End {
+			add("%s.claim_start (%s) must be before end (%s)", prefix, ev.ClaimStart, ev.End)
+		}
+		if errStart == nil && errEnd == nil && ev.Start >= ev.End {
+			add("%s.start (%s) must be before end (%s)", prefix, ev.Start, ev.End)
+		}
+		if len(ev.ClaimSets) == 0 {
+			add("%s.claim_sets must have at least one item set", prefix)
+		}
+		seenSets := map[string]bool{}
+		for j, sid := range ev.ClaimSets {
+			if strings.TrimSpace(sid) == "" {
+				add("%s.claim_sets[%d] is empty", prefix, j)
+			} else if seenSets[sid] {
+				add("%s.claim_sets has duplicate %q", prefix, sid)
+			} else {
+				seenSets[sid] = true
+			}
+		}
+		seenShop := map[string]bool{}
+		for j, it := range ev.Shop {
+			sp := fmt.Sprintf("%s.shop[%d]", prefix, j)
+			if strings.TrimSpace(it.Item) == "" {
+				add("%s.item is empty", sp)
+			} else if seenShop[it.Item] {
+				add("%s.item %q is duplicated", sp, it.Item)
+			} else {
+				seenShop[it.Item] = true
+			}
+			inRange(sp+".price", it.Price, 1, 100000)
+			inRange(sp+".limit", it.Limit, 0, 99)
+		}
+		for prev := 0; prev < idx; prev++ {
+			o := t.Events[prev]
+			if ev.Start < o.End && o.Start < ev.End {
+				add("events[%d] (%s) overlaps events[%d] (%s)", prev, o.ID, idx, ev.ID)
+			}
+		}
+	}
+}
+
+// ActiveEvent returns the event whose [start, end) WIB window includes t.
+func (t *Tuning) ActiveEvent(now time.Time) (Event, bool) {
+	for _, ev := range t.Events {
+		if ev.Active(now) {
+			return ev, true
+		}
+	}
+	return Event{}, false
+}
+
+// NextEvent returns the soonest upcoming event starting after t, if any.
+func (t *Tuning) NextEvent(now time.Time) (Event, bool) {
+	day := wib.Day(now)
+	var best Event
+	found := false
+	for _, ev := range t.Events {
+		if ev.Start > day && (!found || ev.Start < best.Start) {
+			best = ev
+			found = true
+		}
+	}
+	return best, found
 }
 
 // Price is what one item costs: its own price when it has one, otherwise the price of its rarity. ok is false when neither exists (a rarity the shop does not sell).

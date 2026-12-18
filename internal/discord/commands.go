@@ -231,6 +231,7 @@ func NewRouter(log *slog.Logger, deps Deps) *Router {
 		r.addRoom()
 		r.addShop()
 		r.addGacha()
+		r.addEvent()
 		r.addGameAdmin()
 	}
 
@@ -423,6 +424,10 @@ func (r *Router) onComponent(s *discordgo.Session, i *discordgo.InteractionCreat
 	}
 	if sc, ok := parseShopComponent(customID); ok {
 		r.onShopComponent(s, i, sc)
+		return
+	}
+	if ec, ok := parseEventComponent(customID); ok {
+		r.onEventComponent(s, i, ec)
 		return
 	}
 	if ob, ok := game.ParseOfferButton(customID); ok {

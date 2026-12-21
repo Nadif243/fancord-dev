@@ -2,6 +2,7 @@ package outside
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -32,10 +33,11 @@ const (
 )
 
 const (
-	retryAfter    = 5 * time.Minute // after a failed YouTube lookup
-	tickEvery     = 30 * time.Second
-	seedWindow    = 14 * 24 * time.Hour
-	videosPerCall = 50
+	retryAfter      = 5 * time.Minute  // after a failed YouTube lookup
+	quotaRetryAfter = 30 * time.Minute // after daily YouTube quota exhaustion
+	tickEvery       = 30 * time.Second
+	seedWindow      = 14 * 24 * time.Hour
+	videosPerCall   = 50
 
 	// Confirmed collabs are looked at again until they end. Close to the start (or while live) that happens every few minutes; far from it, rarely, to save YouTube quota (one call, whatever the number of videos, is 1 unit).
 	recheckSoon    = 2 * time.Minute
@@ -198,11 +200,15 @@ func (s *Service) fetch(ctx context.Context, ids []string) (map[string]youtube.V
 		ids = ids[len(batch):]
 		found, err := s.vids.Videos(ctx, batch)
 		if err != nil {
+			wait := retryAfter
+			if errors.Is(err, youtube.ErrQuotaExceeded) {
+				wait = quotaRetryAfter
+			}
 			if ctx.Err() == nil {
-				s.log.Warn("collab review: YouTube lookup failed, will try again", "err", err, "in", retryAfter)
+				s.log.Warn("collab review: YouTube lookup failed, will try again", "err", err, "in", wait)
 			}
 			s.mu.Lock()
-			s.nextTry = s.now().Add(retryAfter)
+			s.nextTry = s.now().Add(wait)
 			s.mu.Unlock()
 			return nil, err
 		}

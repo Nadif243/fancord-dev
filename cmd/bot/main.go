@@ -48,8 +48,8 @@ import (
 
 // version is overridden at build time:
 //
-//	go build -ldflags "-X main.version=0.2.0" ./cmd/bot
-var version = "0.1.0-dev"
+//	go build -ldflags "-X main.version=1.2.0" ./cmd/bot
+var version = "1.1.0-dev"
 
 // The gateway intents the bot asks for besides Guilds, written as Discord's own bit numbers (see its "Gateway Intents" table) rather than by the library's names.
 const (

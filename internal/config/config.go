@@ -35,10 +35,10 @@ const (
 
 // How often things are checked, in seconds, and the least that is allowed.
 const (
-	defaultPollSeconds          = 45 // her YouTube channel (lean 2-unit delta scan + 10s Fast-Watch + 15s free RSS + 20s /live hint)
+	defaultPollSeconds          = 120 // her YouTube channel (2-unit delta scan + 20s/45s Fast-Watch + 20s free RSS + 25s /live hint)
 	minPollSeconds              = 30
-	defaultCommunityPollSeconds = 90 // community channel (lean 1-unit delta scan + 15s free RSS)
-	defaultXPollSeconds         = 90 // X timeline (empty since_id checks are unbilled; 90s = 10 req/15m, safe on strictest tier)
+	defaultCommunityPollSeconds = 300 // community channel (1-unit delta scan + 20s free RSS)
+	defaultXPollSeconds         = 90  // X timeline (empty since_id checks are unbilled; 90s = 10 req/15m, safe on strictest tier)
 	minXPollSeconds             = 30
 	defaultHeartbeatSeconds     = 60
 	minHeartbeatSeconds         = 15

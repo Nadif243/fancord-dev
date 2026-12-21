@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,18 +19,20 @@ import (
 
 // channelCache remembers the latest playlist snapshots and parsed stream/upload entries for one channel so routine polls only spend quota on newly appeared IDs and currently active (Upcoming/Live) streams.
 type channelCache struct {
-	uuIDs     []string
-	uumvIDs   []string
-	liveTab   map[string]bool
-	shorts    map[string]bool
-	memberIDs map[string]bool
-	byID      map[string]broadcast.Stream
-	lastFull  time.Time
+	uuIDs         []string
+	uumvIDs       []string
+	liveTab       map[string]bool
+	shorts        map[string]bool
+	shortsChecked map[string]bool
+	memberIDs     map[string]bool
+	byID          map[string]broadcast.Stream
+	lastFull      time.Time
 }
 
 type rssHeaderCache struct {
 	etag         string
 	lastModified string
+	lastIDs      []string
 }
 
 // FastSource methods on ActivitySource expose lean delta scanning, direct ID inspection,
@@ -50,16 +53,21 @@ func (a ActivitySource) FetchLivePageID(ctx context.Context, channelID string) (
 	return a.C.FetchLivePageID(ctx, channelID)
 }
 
+func (a ActivitySource) QuotaPausedUntil() (time.Time, bool) {
+	return a.C.QuotaPausedUntil()
+}
+
 func (c *Client) getCache(channelID string) *channelCache {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cc, ok := c.caches[channelID]
 	if !ok {
 		cc = &channelCache{
-			liveTab:   map[string]bool{},
-			shorts:    map[string]bool{},
-			memberIDs: map[string]bool{},
-			byID:      map[string]broadcast.Stream{},
+			liveTab:       map[string]bool{},
+			shorts:        map[string]bool{},
+			shortsChecked: map[string]bool{},
+			memberIDs:     map[string]bool{},
+			byID:          map[string]broadcast.Stream{},
 		}
 		c.caches[channelID] = cc
 	}
@@ -361,6 +369,7 @@ func (c *Client) fullCachedScan(ctx context.Context, channelID string) (broadcas
 	cc.uumvIDs = uumvIDs
 	cc.liveTab = liveTab
 	cc.shorts = shorts
+	cc.shortsChecked = map[string]bool{}
 	cc.memberIDs = memberSet
 	cc.byID = byID
 	cc.lastFull = time.Now()
@@ -379,6 +388,7 @@ func (c *Client) InspectActivityIDs(ctx context.Context, channelID string, ids [
 	c.mu.Lock()
 	liveTab := maps.Clone(cc.liveTab)
 	shorts := maps.Clone(cc.shorts)
+	shortsChecked := maps.Clone(cc.shortsChecked)
 	memberIDs := maps.Clone(cc.memberIDs)
 	c.mu.Unlock()
 
@@ -396,12 +406,13 @@ func (c *Client) InspectActivityIDs(ctx context.Context, channelID string, ids [
 		byID[v.ID] = v
 	}
 
-	// If any brand-new plain upload came in via RSS and isn't in shorts yet, check UUSH once (1 unit) so Shorts get labeled accurately.
+	// If any brand-new plain upload came in via RSS and hasn't been checked against UUSH yet, refresh UUSH once (1 unit) so Shorts get labeled accurately.
 	needShortsRefresh := false
+	var newlyChecked []string
 	for _, id := range ids {
-		if v, ok := byID[id]; ok && v.LiveStreamingDetails == nil && !shorts[id] {
+		if v, ok := byID[id]; ok && v.LiveStreamingDetails == nil && !shorts[id] && !shortsChecked[id] {
 			needShortsRefresh = true
-			break
+			newlyChecked = append(newlyChecked, id)
 		}
 	}
 	if needShortsRefresh && channelIDPattern.MatchString(channelID) {
@@ -409,6 +420,15 @@ func (c *Client) InspectActivityIDs(ctx context.Context, channelID string, ids [
 			shorts = sh
 			c.mu.Lock()
 			cc.shorts = sh
+			for _, id := range newlyChecked {
+				cc.shortsChecked[id] = true
+			}
+			c.mu.Unlock()
+		} else {
+			c.mu.Lock()
+			for _, id := range newlyChecked {
+				cc.shortsChecked[id] = true
+			}
 			c.mu.Unlock()
 		}
 	}
@@ -499,18 +519,28 @@ func (c *Client) FetchRSSIDs(ctx context.Context, channelID string) (ids []strin
 		return nil, false, fmt.Errorf("youtube rss: parse: %w", err)
 	}
 
-	c.mu.Lock()
-	c.rssMeta[channelID] = &rssHeaderCache{
-		etag:         resp.Header.Get("ETag"),
-		lastModified: resp.Header.Get("Last-Modified"),
-	}
-	c.mu.Unlock()
-
 	out := make([]string, 0, len(feed.Entries))
 	for _, e := range feed.Entries {
 		if id := strings.TrimSpace(e.VideoID); id != "" {
 			out = append(out, id)
 		}
+	}
+
+	c.mu.Lock()
+	var prevIDs []string
+	if prev := c.rssMeta[channelID]; prev != nil {
+		prevIDs = prev.lastIDs
+	}
+	sameIDs := prevIDs != nil && slices.Equal(prevIDs, out)
+	c.rssMeta[channelID] = &rssHeaderCache{
+		etag:         resp.Header.Get("ETag"),
+		lastModified: resp.Header.Get("Last-Modified"),
+		lastIDs:      out,
+	}
+	c.mu.Unlock()
+
+	if sameIDs {
+		return out, false, nil
 	}
 	return out, true, nil
 }

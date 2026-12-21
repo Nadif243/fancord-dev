@@ -3,10 +3,12 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/Nadif243/fancord-bot/internal/broadcast"
+	"github.com/Nadif243/fancord-bot/internal/youtube"
 )
 
 const (
@@ -26,14 +28,19 @@ const (
 	vanishedAfter = 3
 
 	// Adaptive fast-detection intervals (used when Source implements FastSource, e.g. youtube.ActivitySource).
-	fullSyncEvery    = 15 * time.Minute // periodic full playlist + Shorts + Live-tab sync
-	fastWatchTick    = 10 * time.Second // cadence for checking imminent upcoming streams (1 quota unit)
-	liveWatchEvery   = 20 * time.Second // cadence for checking active live streams for ending (1 quota unit)
-	launchLeadWindow = 5 * time.Minute  // start fast-watching an upcoming stream this long before ScheduledStartTime
-	launchLateWindow = 45 * time.Minute // keep fast-watching if a stream starts late
-	rssPollEvery     = 15 * time.Second // zero-quota Atom RSS wakeup trigger
-	livePageEvery    = 20 * time.Second // zero-quota /channel/<id>/live wakeup trigger
-	hintTimeout      = 12 * time.Second
+	fullSyncEvery       = 30 * time.Minute // periodic full playlist + Shorts + Live-tab sync
+	fastWatchTick       = 10 * time.Second // cadence for checking imminent upcoming streams (1 quota unit)
+	liveWatchEvery      = 30 * time.Second // cadence for checking active live streams for ending (1 quota unit)
+	zeroStartWatchEvery = 2 * time.Minute  // throttle for upcoming streams without a scheduled start time
+	launchLeadWindow    = 5 * time.Minute  // start fast-watching an upcoming stream this long before ScheduledStartTime
+	launchLateWindow    = 45 * time.Minute // keep fast-watching if a stream starts late
+	activeDeltaHorizon  = 1 * time.Hour    // delta scans only refresh upcoming streams starting within this horizon
+	rssPollEvery        = 15 * time.Second // zero-quota Atom RSS wakeup trigger
+	livePageEvery       = 20 * time.Second // zero-quota /channel/<id>/live wakeup trigger
+	rssRetryBackoff     = 5 * time.Minute  // cooldown before retrying an RSS ID whose inspect failed
+	liveHintCooldown    = 3 * time.Minute  // cooldown when /live returns an ID that is ended/non-live/stale
+	quotaFallbackWait   = 15 * time.Minute // fallback backoff if Source lacks QuotaPausedUntil
+	hintTimeout         = 12 * time.Second
 )
 
 // Source lists a channel's recent streams. *youtube.Client satisfies it, and youtube.ActivitySource satisfies it with the ordinary uploads included.
@@ -80,23 +87,31 @@ type Poller struct {
 	first     func()           // runs once, after the first check that worked; may be nil
 
 	// Only the goroutine running Run touches these, so they need no lock.
-	checked       bool                        // has one check succeeded yet?
-	warned        map[string]bool             // notes already logged, so they are not repeated every time
-	missing       map[string]int              // announced waiting rooms: checks in a row without finding them
-	tracked       map[string]broadcast.Stream // currently Upcoming or Live streams for adaptive Fast-Watch
-	seenIDs       map[string]bool             // video IDs already seen by API or RSS so RSS only triggers on truly new ones
-	rssSeeded     bool                        // true after first RSS read seeds seenIDs
-	lastLiveCheck time.Time                   // throttles live-stream end checks to liveWatchEvery
+	checked          bool                        // has one check succeeded yet?
+	warned           map[string]bool             // notes already logged, so they are not repeated every time
+	missing          map[string]int              // announced waiting rooms: checks in a row without finding them
+	tracked          map[string]broadcast.Stream // currently Upcoming or Live streams for adaptive Fast-Watch
+	seenIDs          map[string]bool             // video IDs already inspected/known from API or RSS
+	rssPending       map[string]bool             // new RSS IDs waiting for a successful InspectIDs
+	rssFailUntil     map[string]time.Time        // per-ID backoff after transient RSS inspect errors
+	liveHintCooldown map[string]time.Time        // cooldown for stale/non-live /channel/<id>/live detections
+	rssSeeded        bool                        // true after first RSS read seeds seenIDs
+	lastLiveCheck    time.Time                   // throttles live-stream end checks to liveWatchEvery
+	lastZeroWatch    time.Time                   // throttles zero-StartAt upcoming fastWatch checks
+	quotaPausedUntil time.Time                   // suppresses API polling + repeated warnings until reset
 }
 
 func New(source Source, announcer Announcer, recorder Recorder, channelID string, every time.Duration, log *slog.Logger) *Poller {
 	return &Poller{
 		source: source, announcer: announcer, recorder: recorder, channelID: channelID,
 		every: every, log: log, now: time.Now,
-		warned:  map[string]bool{},
-		missing: map[string]int{},
-		tracked: map[string]broadcast.Stream{},
-		seenIDs: map[string]bool{},
+		warned:           map[string]bool{},
+		missing:          map[string]int{},
+		tracked:          map[string]broadcast.Stream{},
+		seenIDs:          map[string]bool{},
+		rssPending:       map[string]bool{},
+		rssFailUntil:     map[string]time.Time{},
+		liveHintCooldown: map[string]time.Time{},
 	}
 }
 
@@ -158,19 +173,70 @@ func (p *Poller) Run(ctx context.Context) {
 	}
 }
 
-func (p *Poller) activeIDs() []string {
+type quotaAwareSource interface {
+	QuotaPausedUntil() (time.Time, bool)
+}
+
+func (p *Poller) quotaPaused(now time.Time) bool {
+	if qa, ok := p.source.(quotaAwareSource); ok {
+		if until, paused := qa.QuotaPausedUntil(); paused {
+			if !p.quotaPausedUntil.Equal(until) {
+				p.quotaPausedUntil = until
+				p.log.Warn("youtube daily quota exceeded; pausing youtube checks until reset", "until", until.Format(time.RFC3339))
+			}
+			return true
+		}
+	}
+	if !p.quotaPausedUntil.IsZero() {
+		if now.Before(p.quotaPausedUntil) {
+			return true
+		}
+		p.quotaPausedUntil = time.Time{}
+		p.log.Info("youtube quota window reset; resuming youtube checks")
+	}
+	return false
+}
+
+func (p *Poller) handleQuotaError(err error, now time.Time) bool {
+	if !errors.Is(err, youtube.ErrQuotaExceeded) {
+		return false
+	}
+	until := now.Add(quotaFallbackWait)
+	if qa, ok := p.source.(quotaAwareSource); ok {
+		if u, paused := qa.QuotaPausedUntil(); paused {
+			until = u
+		}
+	}
+	if !p.quotaPausedUntil.Equal(until) {
+		p.quotaPausedUntil = until
+		p.log.Warn("youtube daily quota exceeded; pausing youtube checks until reset", "until", until.Format(time.RFC3339))
+	}
+	return true
+}
+
+func (p *Poller) activeIDs(now time.Time) []string {
 	if len(p.tracked) == 0 {
 		return nil
 	}
 	ids := make([]string, 0, len(p.tracked))
-	for id := range p.tracked {
-		ids = append(ids, id)
+	for id, st := range p.tracked {
+		if st.State == broadcast.Live {
+			ids = append(ids, id)
+			continue
+		}
+		if st.State == broadcast.Upcoming && (st.StartAt.IsZero() || now.Before(st.StartAt.Add(launchLateWindow)) && now.After(st.StartAt.Add(-activeDeltaHorizon))) {
+			ids = append(ids, id)
+		}
 	}
 	return ids
 }
 
 // check is one discovery round: look at the channel, then pass on what is worth announcing. A failure only skips this round; the next one tries again.
 func (p *Poller) check(parent context.Context, fast FastSource) {
+	now := p.now()
+	if p.quotaPaused(now) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, checkTimeout)
 	defer cancel()
 
@@ -179,13 +245,16 @@ func (p *Poller) check(parent context.Context, fast FastSource) {
 		err  error
 	)
 	if fast != nil {
-		scan, err = fast.ScanDelta(ctx, p.channelID, p.activeIDs(), fullSyncEvery)
+		scan, err = fast.ScanDelta(ctx, p.channelID, p.activeIDs(now), fullSyncEvery)
 	} else {
 		scan, err = p.source.RecentStreams(ctx, p.channelID, 1)
 	}
 	if err != nil {
 		if parent.Err() != nil {
 			return // shutting down, not a failure
+		}
+		if p.handleQuotaError(err, p.now()) {
+			return
 		}
 		p.log.Warn("youtube check failed, will try again", "err", err, "in", p.every)
 		return
@@ -197,7 +266,7 @@ func (p *Poller) check(parent context.Context, fast FastSource) {
 		}
 	}
 
-	now := p.now()
+	now = p.now()
 	passed := p.processStreams(scan.Streams, now)
 	p.tidy(scan, now)
 
@@ -220,6 +289,8 @@ func (p *Poller) processStreams(streams []broadcast.Stream, now time.Time) int {
 	for i := len(streams) - 1; i >= 0; i-- {
 		st := streams[i]
 		p.seenIDs[st.VideoID] = true
+		delete(p.rssPending, st.VideoID)
+		delete(p.rssFailUntil, st.VideoID)
 		p.updateTracked(st, now)
 		if !worthAnnouncing(st, now, p.announcer.Knows(st.VideoID), p.premieres) {
 			continue
@@ -258,19 +329,26 @@ func (p *Poller) updateTracked(st broadcast.Stream, now time.Time) {
 
 // fastWatch refreshes imminent Upcoming streams (every 10s) and active Live streams (every 20s) via a single 1-unit videos.list batch, bypassing playlistItems cache entirely.
 func (p *Poller) fastWatch(parent context.Context, fast FastSource) {
-	if len(p.tracked) == 0 {
+	now := p.now()
+	if len(p.tracked) == 0 || p.quotaPaused(now) {
 		return
 	}
-	now := p.now()
 	checkLive := p.lastLiveCheck.IsZero() || now.Sub(p.lastLiveCheck) >= liveWatchEvery
+	checkZero := p.lastZeroWatch.IsZero() || now.Sub(p.lastZeroWatch) >= zeroStartWatchEvery
 	var (
 		ids      []string
 		usedLive bool
+		usedZero bool
 	)
 	for id, st := range p.tracked {
 		switch st.State {
 		case broadcast.Upcoming:
-			if st.StartAt.IsZero() || (now.After(st.StartAt.Add(-launchLeadWindow)) && now.Before(st.StartAt.Add(launchLateWindow))) {
+			if st.StartAt.IsZero() {
+				if checkZero {
+					ids = append(ids, id)
+					usedZero = true
+				}
+			} else if now.After(st.StartAt.Add(-launchLeadWindow)) && now.Before(st.StartAt.Add(launchLateWindow)) {
 				ids = append(ids, id)
 			}
 		case broadcast.Live:
@@ -286,11 +364,14 @@ func (p *Poller) fastWatch(parent context.Context, fast FastSource) {
 	if usedLive {
 		p.lastLiveCheck = now
 	}
+	if usedZero {
+		p.lastZeroWatch = now
+	}
 	ctx, cancel := context.WithTimeout(parent, hintTimeout)
 	defer cancel()
 	streams, err := fast.InspectIDs(ctx, p.channelID, ids)
 	if err != nil {
-		if parent.Err() == nil {
+		if parent.Err() == nil && !p.handleQuotaError(err, p.now()) {
 			p.log.Debug("youtube fast-watch failed", "err", err, "ids", len(ids))
 		}
 		return
@@ -315,6 +396,10 @@ func (p *Poller) seedRSS(parent context.Context, fast FastSource) {
 
 // checkRSS checks YouTube's free Atom feed for brand-new video IDs and immediately verifies them via official videos.list.
 func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
+	now := p.now()
+	if p.quotaPaused(now) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, hintTimeout)
 	defer cancel()
 	ids, changed, err := fast.FetchRSSIDs(ctx, p.channelID)
@@ -324,21 +409,34 @@ func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
 		}
 		return
 	}
-	if !changed || len(ids) == 0 {
-		return
-	}
-	if !p.rssSeeded {
-		for _, id := range ids {
-			p.seenIDs[id] = true
+	if changed && len(ids) > 0 {
+		if !p.rssSeeded {
+			for _, id := range ids {
+				p.seenIDs[id] = true
+			}
+			p.rssSeeded = true
+		} else {
+			for _, id := range ids {
+				if !p.seenIDs[id] {
+					p.rssPending[id] = true
+				}
+			}
 		}
-		p.rssSeeded = true
+	}
+	if len(p.rssPending) == 0 {
 		return
 	}
 	var fresh []string
-	for _, id := range ids {
-		if !p.seenIDs[id] {
-			fresh = append(fresh, id)
+	for id := range p.rssPending {
+		if p.seenIDs[id] {
+			delete(p.rssPending, id)
+			delete(p.rssFailUntil, id)
+			continue
 		}
+		if retryAt, failing := p.rssFailUntil[id]; failing && now.Before(retryAt) {
+			continue
+		}
+		fresh = append(fresh, id)
 	}
 	if len(fresh) == 0 {
 		return
@@ -346,10 +444,24 @@ func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
 	p.log.Info("youtube rss detected new video(s)", "count", len(fresh), "ids", fresh)
 	streams, err := fast.InspectIDs(ctx, p.channelID, fresh)
 	if err != nil {
-		if parent.Err() == nil {
-			p.log.Warn("youtube rss inspect failed", "err", err)
+		if parent.Err() != nil {
+			return
 		}
+		if p.handleQuotaError(err, p.now()) {
+			return
+		}
+		until := p.now().Add(rssRetryBackoff)
+		for _, id := range fresh {
+			p.rssFailUntil[id] = until
+		}
+		p.log.Warn("youtube rss inspect failed", "err", err, "retry_after", rssRetryBackoff)
 		return
+	}
+	// Mark every inspected RSS ID as seen even if videos.list returned no item (e.g. deleted/private video), so RSS never re-queries it every tick.
+	for _, id := range fresh {
+		p.seenIDs[id] = true
+		delete(p.rssPending, id)
+		delete(p.rssFailUntil, id)
 	}
 	p.processStreams(streams, p.now())
 }
@@ -357,6 +469,10 @@ func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
 // checkLivePage checks YouTube's /channel/<id>/live page (0 API quota) to catch surprise guerrilla live streams quickly,
 // always verifying any detected video ID through the official videos.list API before announcing.
 func (p *Poller) checkLivePage(parent context.Context, fast FastSource) {
+	now := p.now()
+	if p.quotaPaused(now) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, hintTimeout)
 	defer cancel()
 	videoID, err := fast.FetchLivePageID(ctx, p.channelID)
@@ -372,15 +488,27 @@ func (p *Poller) checkLivePage(parent context.Context, fast FastSource) {
 	if st, ok := p.tracked[videoID]; ok && st.State == broadcast.Live {
 		return // already known to be live
 	}
+	if until, cooled := p.liveHintCooldown[videoID]; cooled && now.Before(until) {
+		return
+	}
 	p.log.Info("youtube /live hint detected active stream", "video", videoID)
 	streams, err := fast.InspectIDs(ctx, p.channelID, []string{videoID})
 	if err != nil {
-		if parent.Err() == nil {
-			p.log.Warn("youtube /live hint inspect failed", "video", videoID, "err", err)
+		if parent.Err() != nil {
+			return
 		}
+		if p.handleQuotaError(err, p.now()) {
+			return
+		}
+		p.liveHintCooldown[videoID] = p.now().Add(liveHintCooldown)
+		p.log.Warn("youtube /live hint inspect failed", "video", videoID, "err", err)
 		return
 	}
-	p.processStreams(streams, p.now())
+	now = p.now()
+	p.processStreams(streams, now)
+	if st, ok := p.tracked[videoID]; !ok || st.State != broadcast.Live {
+		p.liveHintCooldown[videoID] = now.Add(liveHintCooldown)
+	}
 }
 
 // tidy cancels the announcement of a waiting room that is no longer there: deleted or cancelled on YouTube, or abandoned (its start time long past and it never went live).

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/Nadif243/fancord-bot/internal/broadcast"
 )
@@ -44,10 +45,12 @@ type Client struct {
 	webBaseURL string // www.youtube.com base URL for /channel/<id>/live hint (overridable in tests)
 	http       *http.Client
 	membersOf  string // the one channel whose members-only streams are read too (see WithMembers); empty: none
+	now        func() time.Time
 
-	mu      sync.Mutex
-	caches  map[string]*channelCache
-	rssMeta map[string]*rssHeaderCache
+	mu         sync.Mutex
+	caches     map[string]*channelCache
+	rssMeta    map[string]*rssHeaderCache
+	quotaUntil time.Time
 }
 
 func NewClient(apiKey string) *Client {
@@ -57,6 +60,7 @@ func NewClient(apiKey string) *Client {
 		rssBaseURL: defaultRSSBase,
 		webBaseURL: defaultWebBase,
 		http:       &http.Client{Timeout: 10 * time.Second},
+		now:        time.Now,
 		caches:     map[string]*channelCache{},
 		rssMeta:    map[string]*rssHeaderCache{},
 	}
@@ -420,8 +424,43 @@ func firstTime(values ...string) time.Time {
 	return time.Time{}
 }
 
+// ErrQuotaExceeded is returned when YouTube rejects API requests because the project's daily quota is exhausted.
+var ErrQuotaExceeded = errors.New("youtube daily quota exceeded")
+
+// QuotaPausedUntil reports whether the client has paused API calls until the next daily quota reset.
+func (c *Client) QuotaPausedUntil() (time.Time, bool) {
+	c.mu.Lock()
+	until := c.quotaUntil
+	c.mu.Unlock()
+	if !until.IsZero() && c.clock().Before(until) {
+		return until, true
+	}
+	return time.Time{}, false
+}
+
+func (c *Client) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// nextQuotaReset returns 00:02 on the next Pacific calendar day (with 2m buffer after midnight PT when YouTube resets daily quota).
+func nextQuotaReset(now time.Time) time.Time {
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		loc = time.FixedZone("PST", -8*60*60)
+	}
+	pt := now.In(loc)
+	nextDay := time.Date(pt.Year(), pt.Month(), pt.Day()+1, 0, 2, 0, 0, loc)
+	return nextDay
+}
+
 // get calls one API endpoint and decodes the JSON answer into out.
 func (c *Client) get(ctx context.Context, endpoint string, q url.Values, out any) error {
+	if until, paused := c.QuotaPausedUntil(); paused {
+		return &quotaPausedError{endpoint: endpoint, until: until}
+	}
 	q.Set("key", c.apiKey)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/"+endpoint+"?"+q.Encode(), nil)
 	if err != nil {
@@ -438,13 +477,30 @@ func (c *Client) get(ctx context.Context, endpoint string, q url.Values, out any
 		return fmt.Errorf("youtube %s: read response: %w", endpoint, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return newStatusError(endpoint, resp.StatusCode, body)
+		err := newStatusError(endpoint, resp.StatusCode, body)
+		if errors.Is(err, ErrQuotaExceeded) {
+			c.mu.Lock()
+			c.quotaUntil = nextQuotaReset(c.clock())
+			c.mu.Unlock()
+		}
+		return err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return fmt.Errorf("youtube %s: unreadable response: %w", endpoint, err)
 	}
 	return nil
 }
+
+type quotaPausedError struct {
+	endpoint string
+	until    time.Time
+}
+
+func (e *quotaPausedError) Error() string {
+	return fmt.Sprintf("youtube %s: daily quota exceeded (paused until %s)", e.endpoint, e.until.Format(time.RFC3339))
+}
+
+func (e *quotaPausedError) Unwrap() error { return ErrQuotaExceeded }
 
 // withoutURL strips the request URL from a network error. net/http errors quote the whole URL, and ours contains the API key, which must never reach a log or a Discord message.
 func withoutURL(err error) error {
@@ -461,6 +517,13 @@ type statusError struct {
 	status   int
 	reason   string // YouTube's short code, such as "quotaExceeded"
 	message  string
+}
+
+func (e *statusError) Unwrap() error {
+	if e.status == http.StatusForbidden && (e.reason == "quotaExceeded" || e.reason == "dailyLimitExceeded") {
+		return ErrQuotaExceeded
+	}
+	return nil
 }
 
 // apiError turns an error answer from YouTube into a short readable error.

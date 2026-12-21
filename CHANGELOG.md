@@ -6,7 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
-## [1.1.0] - 2026-12-14
+## [1.1.1] - 2026-12-21
+Fixes daily YouTube Data API quota exhaustion caused by retry loops and aggressive baseline polling.
+
+### Fixed
+- **YouTube Quota Exhaustion Guard:** Added `ErrQuotaExceeded` detection on YouTube API HTTP `403` (`quotaExceeded` / `dailyLimitExceeded`) responses, pausing outgoing YouTube API calls until the next daily quota reset (`00:02` Pacific Time / ~`15:02` WIB) and suppressing repeated 15-second warning log floods.
+- **RSS & `/live` Inspect Loops (`internal/poller`, `internal/youtube`):**
+  - Marked inspected RSS video IDs in `seenIDs` even when `videos.list` returns empty (e.g. private, deleted, or cross-channel videos), queued failed inspections in `rssPending` with a 5-minute retry backoff, and cached prior `UUSH` checks (`shortsChecked`) so non-Short uploads do not repeatedly trigger extra Shorts-playlist lookups.
+  - Deduplicated `FetchRSSIDs` against the previous feed ID list when YouTube returns `200 OK` with unchanged entries despite missing `304 Not Modified`.
+  - Added a 3-minute per-ID cooldown (`liveHintCooldown`) on `/channel/<id>/live` detections when `videos.list` shows a stream is already `Ended` or non-live, preventing stale YouTube CDN HTML from looping API calls.
+- **Collab Review Quota Backoff (`internal/outside`):** Increased lookup/recheck retry backoff from `5m` to `30m` when YouTube daily quota is exhausted.
+
+### Changed
+- **YouTube Polling & Fast-Watch Tuning (`internal/config`, `internal/poller`):**
+  - Restored `YOUTUBE_POLL_SECONDS` (`45 → 120`) and `COMMUNITY_POLL_SECONDS` (`90 → 300`) defaults since zero-quota RSS + `/live` hints already cover sub-minute public detection, reducing idle baseline usage from ~5,376 units/day to **~2,016 units/day**.
+  - Tuned adaptive fast-detection cadences (`fullSyncEvery`: `15m → 30m`, `fastWatchTick`: `10s → 20s`, `liveWatchEvery`: `20s → 45s`, `rssPollEvery`: `15s → 20s`, `livePageEvery`: `20s → 25s`), throttled zero-`StartAt` upcoming checks to `2m`, and limited delta `videos.list` refreshes (`activeIDs`) to live streams and waiting rooms within a 1-hour horizon.
+
+
+
+## [1.1.0] - 2026-12-20
 
 Adds the full **Galih Game (Stage 1)** inside `#game`, public `/help`, `/glaze`, and major latency/quota optimizations for YouTube stream detection and the X (Twitter) relay. Fully backward-compatible with existing `v1.0.0` `data/` files and settings.
 
@@ -20,15 +38,16 @@ Adds the full **Galih Game (Stage 1)** inside `#game`, public `/help`, `/glaze`,
 
 #### Isometric Rooms, Assets & Inventory
 - **Embedded Pixel-Art Renderer:** Built an embedded (`go:embed`) isometric room renderer supporting 4×4 floor grids, 4×2 left/right back walls, optional coordinate grid overlays, joined 4-room house renders (`KAMAR 1`–`KAMAR 4`), item preview cards, and 3×3 composite shop shelves.
-- **Stage 1 Asset Catalog (67 Live Items):** Added 10 Galih variants (5 common, 5 rare), 14 floor styles, 10 wall styles, 16 furniture pieces, 12 wall decor pieces, 4 food tiers (`Berry`, `Dango`, `Fish Cake`, `Bamboo`), and `Kristal` pull tokens. Added `cmd/galihcheck` (`-launch` strict mode) to validate palette, footprints, and sprites.
+- **Stage 1 Asset Catalog (74 Live Items):** Added 10 Galih variants (5 common, 5 rare), 16 floor styles, 11 wall styles, 18 furniture pieces, 14 wall decor pieces, (with 7 among floor, wall, furniture, and wall decor are `Spesial` event items), 4 food tiers (`Berry`, `Dango`, `Fish Cake`, `Bamboo`), and `Kristal` pull tokens. Added `cmd/galihcheck` (`-launch` strict mode) to validate palette, footprints, and sprites.
 - **Room Decoration (`/room`):** Added `/room view`, `/room house`, `/room place`, `/room move`, `/room rotate` (left/right facing assets), `/room pickup`, `/room hang`, `/room unhang`, `/room floor`, and `/room wall`, with interactive room-picker buttons.
 - **Housing Inventory (`/room inventory`):** Added a 4-tab inventory viewer (`Furnitur`, `Hiasan`, `Lantai`, `Dinding`) showing owned/free/placed counts, equipped room numbers, rarity, set membership, and an interactive dropdown to inspect full-size pixel-art item previews.
 
 #### Shop, Gacha, Achievements & Item Sets
 - **Daily Rotating Shop (`/shop`):** Added `/shop view` (composite shelf PNG + interactive detail/buy menus), `/shop buy`, and `/shop room` (unlock Rooms 2–4 at `1,000 / 2,000 / 4,000` Koin). Rotates 5 deterministic daily items per WIB day alongside all 4 always-available foods.
 - **Gacha Machine (`/gacha`):** Added `/gacha info`, `/gacha pull` (`100` Koin or `1 Kristal`), and `/gacha craft` (`10 Fragmen → 1 Kristal`), with stepped rare rates (`5%` pulls 1–10, `10%` pulls 11–32, hard pity at `33`) and a `25%` Rare Galih split.
-- **Achievements (`/galih achievements`):** Added 28 achievements across 3 categories (`Harian & Kunjungan`, `Latihan & Gacha`, `Koleksi & Rumah`) covering 5-tier daily streak (`max_streak`), 5-tier daily-unique room visits, 5-tier collective training stats, 5-tier gacha pulls, Galih collections, 4 rooms, and all 4 housing catalog types—with one-time unlock banners, retroactive save sync, and manual single/Claim All UI.
-- **Item Sets & Room Presets (`/room sets`, `/room applyset`):** Tagged 35 items across 6 thematic sets (`Kamar Santai`, `Sakura`, `Ryokan`, `Dojo Samurai`, `Bengkel Kuningan`, `Mesin Uap`) with owned-to-complete tracking, one-time set completion rewards, curated one-click room presets (relocating colliding Galih automatically and guarding items placed in other rooms), and inline `Set` badges on Shop and Gacha embeds.
+- **Achievements (`/galih achievements`):** Added 28 achievements across 3 categories (`Harian & Kunjungan`, `Latihan & Gacha`, `Koleksi & Rumah`) covering 5-tier daily streak (`max_streak`), 5-tier daily-unique room visits, 5-tier collective training stats, 5-tier gacha pulls, Galih collections, 4 rooms, and all 4 housing catalog types—with one-time unlock banners, retroactive save sync, and manual single/Claim All UI. Permanent catalog-collector achievements exclude `Spesial` seasonal items so time-limited events never lock permanent completion.
+- **Item Sets & Room Presets (`/room sets`, `/room applyset`):** Tagged 42 items across 7 thematic sets (`Kamar Santai`, `Sakura`, `Ryokan`, `Dojo Samurai`, `Bengkel Kuningan`, `Mesin Uap`, `Natal  2026`) with owned-to-complete tracking, one-time set completion rewards, curated one-click room presets (relocating colliding Galih automatically and guarding items placed in other rooms), and inline `Set` badges on Shop and Gacha embeds. With `Special` seasonal sets remain visible in /room sets even when uncompleted.
+- **Seasonal Events (`/event`) & Natal 2026:** Added a data-driven seasonal event system (`/event view`, `/event shop`, `/event claim`, `/event buy`) with interactive owner-locked info/shop switching, special-rarity `"S"` preview cards/shelves, per-event purchase caps (`1` for floor/wall styles, `3` for furniture/wall decor), and one-time free set claims supporting future multi-set choices. Configured the launch **Natal 2026** event (`2026-12-20` to `2027-01-04` WIB, free claim window `2026-12-25`–`2027-01-01` WIB, `120` Koin per item, set preset reward `200 Koin + 2 Kristal`).
 
 #### Stream Tie-In, Community & Help
 - **Stream & Collab Rewards in `#game`:** Wired YouTube live/ended transitions and Sunday weekly-recap special collabs (`CHAER1Sé`, `YuuGuRe`) to post quiet, no-ping embeds in `#game` with persistent claim buttons (`data/galih/streams.json`): weighted `5–10` Afeksi + `1–5` Fragmen on normal streams, and `+150 Koin, +1 Kristal, +2 Dango` on confirmed special collabs.
@@ -84,5 +103,6 @@ Core community bot for the **Yuura Yozakura** (Livium Project) fancord.
   - Live runtime channel/role management via `/setup show|channel|role|reset` (`Manage Server`), persisting overrides to `data/settings.json`.
   - `/ping`, `#ops` heartbeat monitor, staff test commands (`/devstream`, `/devcheck`, `/devrecap`, `/devremind`), and Docker deployment support (`Dockerfile`, `docker-compose.yml`, `DOCKER.md`).
 
+[1.1.1]: https://github.com/Nadif243/fancord-bot/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Nadif243/fancord-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Nadif243/fancord-bot/releases/tag/v1.0.0

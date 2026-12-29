@@ -112,7 +112,9 @@ func (f *File) Record(s broadcast.Stream) error {
 		Start: s.StartAt.UTC(), End: s.EndAt.UTC(), Kind: kindName(s.Kind), Members: s.Members,
 	}
 	if old, ok := f.data.Streams[s.VideoID]; ok {
-		if stateRank(e.State) < stateRank(old.State) {
+		// A record stored as ended with no times at all is a placeholder left by a transient YouTube answer for a brand-new waiting room, not a real ending, so a proper upcoming/live report may replace it.
+		placeholder := old.State == stateEnded && old.Start.IsZero() && old.End.IsZero()
+		if stateRank(e.State) < stateRank(old.State) && !placeholder {
 			return nil
 		}
 		// A stream that has just ended may not be on the Live tab yet and look like a premiere for a while. Once it was seen as a stream it stays one, or it would fall out of the recap.

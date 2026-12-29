@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.1.2] - 2026-12-29
+Fixes waiting rooms being silently swallowed as "ended" and DNS failures during host resolver outages.
+
+### Fixed
+- **Fresh Waiting Rooms Recorded as `ended` (`internal/broadcast`, `internal/poller`, `internal/youtube`):**
+  - YouTube can briefly return a newly created waiting room as `liveBroadcastContent: "none"` with no times at all (`liveStreamingDetails` present but empty); it was treated as an `Ended` stream, recorded into `history.json` as `ended` with zero start/end (dropping it from weekly recaps), removed from Fast-Watch tracking, and cached in the delta scan so it was not re-read until the next 30-minute full sync.
+  - Added `Stream.Unconfirmed()` (`Ended` with neither start nor end time and not an upload). The poller now skips such answers: it does not mark them seen, record or announce them, keeps the previous tracked state, and leaves RSS IDs pending with a 30-second retry (capped at 30 minutes). `InspectActivityIDs`, delta scans and full syncs flag unconfirmed IDs and re-read them via `videos.list` about once a minute for up to 30 minutes instead of trusting the cached record, so the real `upcoming`/`live` state is announced as soon as YouTube settles it.
+  - `history.File.Record` now lets a proper `upcoming`/`live` report replace a placeholder `ended` entry that has zero start and end times; real ended entries still never downgrade.
+- **DNS Outages (`docker-compose.yml`):** Configured `dns: 8.8.8.8 / 1.1.1.1` on the bot service so Docker does not forward container lookups through the host's local DNS proxy (VPN/proxy tools), whose intermittent failures were failing the Discord gateway, YouTube polling and X relay at the same time (`lookup ... on 127.0.0.1:53: server misbehaving`).
+
 ## [1.1.1] - 2026-12-21
 Fixes daily YouTube Data API quota exhaustion caused by retry loops and aggressive baseline polling.
 
@@ -103,6 +113,7 @@ Core community bot for the **Yuura Yozakura** (Livium Project) fancord.
   - Live runtime channel/role management via `/setup show|channel|role|reset` (`Manage Server`), persisting overrides to `data/settings.json`.
   - `/ping`, `#ops` heartbeat monitor, staff test commands (`/devstream`, `/devcheck`, `/devrecap`, `/devremind`), and Docker deployment support (`Dockerfile`, `docker-compose.yml`, `DOCKER.md`).
 
+[1.1.2]: https://github.com/Nadif243/fancord-bot/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Nadif243/fancord-bot/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Nadif243/fancord-bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Nadif243/fancord-bot/releases/tag/v1.0.0

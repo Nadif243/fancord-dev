@@ -26,8 +26,20 @@ type channelCache struct {
 	shortsChecked map[string]bool
 	memberIDs     map[string]bool
 	byID          map[string]broadcast.Stream
+	recheck       map[string]*recheckEntry
 	lastFull      time.Time
 }
+
+// recheckEntry marks a video whose last YouTube answer was unconfirmed (ended with neither start nor end time, as a waiting room that was just created can briefly look). Delta scans re-read it for a while instead of trusting the cached record.
+type recheckEntry struct {
+	since time.Time // first time it was flagged
+	last  time.Time // last re-read attempt
+}
+
+const (
+	unconfirmedRecheckEvery = 1 * time.Minute
+	unconfirmedWindow       = 30 * time.Minute
+)
 
 type rssHeaderCache struct {
 	etag         string
@@ -68,6 +80,7 @@ func (c *Client) getCache(channelID string) *channelCache {
 			shortsChecked: map[string]bool{},
 			memberIDs:     map[string]bool{},
 			byID:          map[string]broadcast.Stream{},
+			recheck:       map[string]*recheckEntry{},
 		}
 		c.caches[channelID] = cc
 	}
@@ -137,6 +150,12 @@ func (c *Client) ScanActivityDelta(ctx context.Context, channelID string, active
 	shorts := maps.Clone(cc.shorts)
 	prevByID := maps.Clone(cc.byID)
 	prevMemberIDs := maps.Clone(cc.memberIDs)
+	prevRecheck := make(map[string]recheckEntry, len(cc.recheck))
+	for id, rc := range cc.recheck {
+		if rc != nil {
+			prevRecheck[id] = *rc
+		}
+	}
 	c.mu.Unlock()
 
 	activeSet := make(map[string]bool, len(activeIDs))
@@ -191,6 +210,29 @@ func (c *Client) ScanActivityDelta(ctx context.Context, channelID string, active
 		memberSet = prevMemberIDs
 	}
 
+	now := c.now()
+	recheckNow := make(map[string]*recheckEntry, len(prevRecheck))
+	for id, rc := range prevRecheck {
+		cp := rc
+		recheckNow[id] = &cp
+		if now.Sub(rc.since) >= unconfirmedWindow || now.Sub(rc.last) < unconfirmedRecheckEvery {
+			continue
+		}
+		if memberSet[id] {
+			addMem(id)
+		} else {
+			addPub(id)
+		}
+	}
+	markRecheck := func(id string) {
+		rc := recheckNow[id]
+		if rc == nil {
+			rc = &recheckEntry{since: now}
+			recheckNow[id] = rc
+		}
+		rc.last = now
+	}
+
 	// Only spend UULV / UUSH quota when brand-new public videos appeared.
 	if len(newPublic) > 0 {
 		if lt, lerr := c.videoIDs(ctx, "UULV"+rest, 1); lerr == nil {
@@ -211,8 +253,20 @@ func (c *Client) ScanActivityDelta(ctx context.Context, channelID string, active
 		if err != nil {
 			return broadcast.Scan{}, err
 		}
+		returned := make(map[string]bool, len(found))
 		for _, st := range found {
 			prevByID[st.VideoID] = st
+			returned[st.VideoID] = true
+			if st.Unconfirmed() {
+				markRecheck(st.VideoID)
+			} else {
+				delete(recheckNow, st.VideoID)
+			}
+		}
+		for _, id := range fetchPublic {
+			if !returned[id] {
+				delete(recheckNow, id)
+			}
 		}
 	}
 	if len(fetchMembers) > 0 {
@@ -228,9 +282,21 @@ func (c *Client) ScanActivityDelta(ctx context.Context, channelID string, active
 			scan.Incomplete = true
 			scan.Notes = append(scan.Notes, "The members-only list could not be read, so members-only streams are not announced ("+err.Error()+").")
 		} else {
+			returned := make(map[string]bool, len(found))
 			for _, st := range found {
 				st.Members = true
 				prevByID[st.VideoID] = st
+				returned[st.VideoID] = true
+				if st.Unconfirmed() {
+					markRecheck(st.VideoID)
+				} else {
+					delete(recheckNow, st.VideoID)
+				}
+			}
+			for _, id := range fetchMembers {
+				if !returned[id] {
+					delete(recheckNow, id)
+				}
 			}
 		}
 	}
@@ -270,6 +336,7 @@ func (c *Client) ScanActivityDelta(ctx context.Context, channelID string, active
 		cc.liveTab = liveTab
 		cc.shorts = shorts
 		cc.byID = prevByID
+		cc.recheck = recheckNow
 	}
 	c.mu.Unlock()
 
@@ -364,6 +431,7 @@ func (c *Client) fullCachedScan(ctx context.Context, channelID string) (broadcas
 	}
 
 	cc := c.getCache(channelID)
+	now := c.now()
 	c.mu.Lock()
 	cc.uuIDs = uuIDs
 	cc.uumvIDs = uumvIDs
@@ -372,6 +440,18 @@ func (c *Client) fullCachedScan(ctx context.Context, channelID string) (broadcas
 	cc.shortsChecked = map[string]bool{}
 	cc.memberIDs = memberSet
 	cc.byID = byID
+	recheck := map[string]*recheckEntry{}
+	for _, st := range scan.Streams {
+		if !st.Unconfirmed() {
+			continue
+		}
+		since := now
+		if old := cc.recheck[st.VideoID]; old != nil {
+			since = old.since
+		}
+		recheck[st.VideoID] = &recheckEntry{since: since, last: now}
+	}
+	cc.recheck = recheck
 	cc.lastFull = time.Now()
 	c.mu.Unlock()
 
@@ -457,13 +537,29 @@ func (c *Client) InspectActivityIDs(ctx context.Context, channelID string, ids [
 		out = append(out, st)
 	}
 
-	if len(out) > 0 {
-		c.mu.Lock()
-		for _, st := range out {
-			cc.byID[st.VideoID] = st
+	c.mu.Lock()
+	now := c.now()
+	returned := make(map[string]bool, len(out))
+	for _, st := range out {
+		returned[st.VideoID] = true
+		cc.byID[st.VideoID] = st
+		if st.Unconfirmed() {
+			rc := cc.recheck[st.VideoID]
+			if rc == nil {
+				rc = &recheckEntry{since: now}
+				cc.recheck[st.VideoID] = rc
+			}
+			rc.last = now
+		} else {
+			delete(cc.recheck, st.VideoID)
 		}
-		c.mu.Unlock()
 	}
+	for _, id := range ids {
+		if !returned[id] {
+			delete(cc.recheck, id)
+		}
+	}
+	c.mu.Unlock()
 	return out, nil
 }
 

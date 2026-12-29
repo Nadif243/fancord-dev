@@ -38,6 +38,8 @@ const (
 	rssPollEvery        = 15 * time.Second // zero-quota Atom RSS wakeup trigger
 	livePageEvery       = 20 * time.Second // zero-quota /channel/<id>/live wakeup trigger
 	rssRetryBackoff     = 5 * time.Minute  // cooldown before retrying an RSS ID whose inspect failed
+	unconfirmedRetry    = 30 * time.Second // quick retry for an RSS ID YouTube answered in an unconfirmed shape
+	rssUnconfirmedLimit = 30 * time.Minute // give up quick retries for an ID that stays unconfirmed this long (the periodic full sync still revisits it)
 	liveHintCooldown    = 3 * time.Minute  // cooldown when /live returns an ID that is ended/non-live/stale
 	quotaFallbackWait   = 15 * time.Minute // fallback backoff if Source lacks QuotaPausedUntil
 	hintTimeout         = 12 * time.Second
@@ -93,6 +95,7 @@ type Poller struct {
 	tracked          map[string]broadcast.Stream // currently Upcoming or Live streams for adaptive Fast-Watch
 	seenIDs          map[string]bool             // video IDs already inspected/known from API or RSS
 	rssPending       map[string]bool             // new RSS IDs waiting for a successful InspectIDs
+	rssPendingSince  map[string]time.Time        // when an RSS ID was first queued, to bound unconfirmed retries
 	rssFailUntil     map[string]time.Time        // per-ID backoff after transient RSS inspect errors
 	liveHintCooldown map[string]time.Time        // cooldown for stale/non-live /channel/<id>/live detections
 	rssSeeded        bool                        // true after first RSS read seeds seenIDs
@@ -110,6 +113,7 @@ func New(source Source, announcer Announcer, recorder Recorder, channelID string
 		tracked:          map[string]broadcast.Stream{},
 		seenIDs:          map[string]bool{},
 		rssPending:       map[string]bool{},
+		rssPendingSince:  map[string]time.Time{},
 		rssFailUntil:     map[string]time.Time{},
 		liveHintCooldown: map[string]time.Time{},
 	}
@@ -288,8 +292,13 @@ func (p *Poller) processStreams(streams []broadcast.Stream, now time.Time) int {
 	// YouTube lists newest first. Going from the end announces the oldest first, so several new streams appear in the order they were made.
 	for i := len(streams) - 1; i >= 0; i-- {
 		st := streams[i]
+		if st.Unconfirmed() {
+			// YouTube's answer is not settled yet: do not mark it seen, record or announce it, and keep any tracked state as it was so the next check picks it up again.
+			continue
+		}
 		p.seenIDs[st.VideoID] = true
 		delete(p.rssPending, st.VideoID)
+		delete(p.rssPendingSince, st.VideoID)
 		delete(p.rssFailUntil, st.VideoID)
 		p.updateTracked(st, now)
 		if !worthAnnouncing(st, now, p.announcer.Knows(st.VideoID), p.premieres) {
@@ -417,8 +426,9 @@ func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
 			p.rssSeeded = true
 		} else {
 			for _, id := range ids {
-				if !p.seenIDs[id] {
+				if !p.seenIDs[id] && !p.rssPending[id] {
 					p.rssPending[id] = true
+					p.rssPendingSince[id] = now
 				}
 			}
 		}
@@ -430,6 +440,7 @@ func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
 	for id := range p.rssPending {
 		if p.seenIDs[id] {
 			delete(p.rssPending, id)
+			delete(p.rssPendingSince, id)
 			delete(p.rssFailUntil, id)
 			continue
 		}
@@ -457,10 +468,30 @@ func (p *Poller) checkRSS(parent context.Context, fast FastSource) {
 		p.log.Warn("youtube rss inspect failed", "err", err, "retry_after", rssRetryBackoff)
 		return
 	}
-	// Mark every inspected RSS ID as seen even if videos.list returned no item (e.g. deleted/private video), so RSS never re-queries it every tick.
+	// Mark every inspected RSS ID as seen even if videos.list returned no item (e.g. deleted/private video), so RSS never re-queries it every tick — except an unconfirmed answer, which stays pending for a quick retry.
+	unconfirmed := map[string]bool{}
+	for _, st := range streams {
+		if st.Unconfirmed() {
+			unconfirmed[st.VideoID] = true
+		}
+	}
+	retryAt := p.now().Add(unconfirmedRetry)
 	for _, id := range fresh {
+		if unconfirmed[id] {
+			if since := p.rssPendingSince[id]; !since.IsZero() && p.now().Sub(since) >= rssUnconfirmedLimit {
+				// stays unconfirmed for too long: stop retrying quickly, the periodic full sync still revisits it
+				p.seenIDs[id] = true
+				delete(p.rssPending, id)
+				delete(p.rssPendingSince, id)
+				delete(p.rssFailUntil, id)
+				continue
+			}
+			p.rssFailUntil[id] = retryAt
+			continue
+		}
 		p.seenIDs[id] = true
 		delete(p.rssPending, id)
+		delete(p.rssPendingSince, id)
 		delete(p.rssFailUntil, id)
 	}
 	p.processStreams(streams, p.now())

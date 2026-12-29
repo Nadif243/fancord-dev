@@ -44,6 +44,11 @@ type Stream struct {
 // IsUpload says the stream is an ordinary upload (a video or a Short): it has no waiting room or live state, only a moment it was published.
 func (s Stream) IsUpload() bool { return s.Kind == KindVideo || s.Kind == KindShort }
 
+// Unconfirmed says YouTube answered with an impossible shape: "ended" with neither a start nor an end time. A waiting room that was just created can briefly read that way before YouTube settles its details. Nothing should be recorded or announced from it; the next check should ask again.
+func (s Stream) Unconfirmed() bool {
+	return !s.IsUpload() && s.State == Ended && s.StartAt.IsZero() && s.EndAt.IsZero()
+}
+
 // URL is the watch link. Discord shows a video preview for it by itself.
 func (s Stream) URL() string { return WatchURL(s.VideoID) }
 

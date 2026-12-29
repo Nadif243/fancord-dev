@@ -113,7 +113,7 @@ Core community bot for the **Yuura Yozakura** (Livium Project) fancord.
   - Live runtime channel/role management via `/setup show|channel|role|reset` (`Manage Server`), persisting overrides to `data/settings.json`.
   - `/ping`, `#ops` heartbeat monitor, staff test commands (`/devstream`, `/devcheck`, `/devrecap`, `/devremind`), and Docker deployment support (`Dockerfile`, `docker-compose.yml`, `DOCKER.md`).
 
-[1.1.2]: https://github.com/Nadif243/fancord-bot/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/Nadif243/fancord-bot/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/Nadif243/fancord-bot/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/Nadif243/fancord-bot/releases/tag/v1.0.0
+[1.1.2]: https://github.com/Nadif243/fancord-dev/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/Nadif243/fancord-dev/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/Nadif243/fancord-dev/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Nadif243/fancord-dev/releases/tag/v1.0.0
